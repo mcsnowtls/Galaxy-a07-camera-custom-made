@@ -255,6 +255,64 @@ static std::vector<MotionVec> alignPyramid(
 }
 
 // Identical bilateral local tone mapper as hdr_plus_engine.cpp — zero sharpening
+static void reduceYuvChromaNoise(std::vector<float>& rgb, int w, int h, float iso) {
+    // Luma-guided chroma denoising for YUV-only sensors, including the front camera.
+    // The rolling-row implementation avoids a full-frame scratch allocation.
+    const float strength = clampf((iso - 180.0f) / 1800.0f, 0.0f, 0.42f);
+    if (strength < 0.02f || w < 3 || h < 3) return;
+    struct Row {
+        std::vector<float> y, cb, cr;
+        explicit Row(int width) : y(width), cb(width), cr(width) {}
+    };
+    auto load = [&](int row, Row& out) {
+        const size_t base = static_cast<size_t>(row) * w * 3;
+        for (int x = 0; x < w; ++x) {
+            const float r = rgb[base + 3 * x];
+            const float g = rgb[base + 3 * x + 1];
+            const float b = rgb[base + 3 * x + 2];
+            const float yv = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+            out.y[x] = yv;
+            out.cb[x] = (b - yv) * 0.5389f;
+            out.cr[x] = (r - yv) * 0.6350f;
+        }
+    };
+    Row prev(w), curr(w), next(w);
+    load(0, prev); load(1, curr); load(2, next);
+    for (int y = 1; y < h - 1; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            const float centerY = curr.y[x];
+            float cbSum = 0.0f, crSum = 0.0f, weightSum = 0.0f;
+            for (int dy = -1; dy <= 1; ++dy) {
+                const Row& row = dy < 0 ? prev : (dy > 0 ? next : curr);
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int xx = x + dx;
+                    const float diff = std::fabs(row.y[xx] - centerY);
+                    const float spatial = (dx == 0 && dy == 0) ? 1.0f : ((dx == 0 || dy == 0) ? 0.72f : 0.5f);
+                    const float wt = spatial * std::exp(-diff * 10.0f);
+                    cbSum += row.cb[xx] * wt;
+                    crSum += row.cr[xx] * wt;
+                    weightSum += wt;
+                }
+            }
+            const float cb = curr.cb[x] * (1.0f - strength) + (cbSum / weightSum) * strength;
+            const float cr = curr.cr[x] * (1.0f - strength) + (crSum / weightSum) * strength;
+            const float yv = centerY;
+            const float r = yv + cr / 0.6350f;
+            const float b = yv + cb / 0.5389f;
+            const float g = (yv - 0.2126f * r - 0.0722f * b) / 0.7152f;
+            const size_t i = (static_cast<size_t>(y) * w + x) * 3;
+            rgb[i] = std::max(0.0f, r);
+            rgb[i + 1] = std::max(0.0f, g);
+            rgb[i + 2] = std::max(0.0f, b);
+        }
+        if (y + 2 < h) {
+            prev.y.swap(curr.y); prev.cb.swap(curr.cb); prev.cr.swap(curr.cr);
+            curr.y.swap(next.y); curr.cb.swap(next.cb); curr.cr.swap(next.cr);
+            load(y + 2, next);
+        }
+    }
+}
+
 static void bilateralToneMap(
     std::vector<float>& linearRgb,
     int w,
@@ -582,6 +640,7 @@ YuvHdrResult mergeHdrPlusYuvBurst(
     std::vector<float>().swap(vAcc);
     std::vector<float>().swap(cW);
 
+    reduceYuvChromaNoise(linearRgb, width, height, iso);
     bilateralToneMap(linearRgb, width, height, shadowLiftStrength, highlightCompress);
 
     for (size_t i = 0; i < nPix * 3; ++i) {
