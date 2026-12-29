@@ -64,6 +64,7 @@ interface CameraEvents {
     fun onStatus(msg: String)
     fun onMediaSaved(uri: Uri, summary: String)
     fun onLongExpProgress(elapsedSec: Float, targetSec: Float, frames: Int, preview: Bitmap?)
+    fun onNightProgress(elapsedSec: Float, targetSec: Float, frames: Int)
     fun onError(err: String)
 }
 
@@ -579,25 +580,29 @@ class CameraController(
         }
     }
 
-    fun captureHdrPlusBurst() {
+    fun captureNightMode() = captureHdrPlusBurst(nightMode = true)
+
+    fun captureHdrPlusBurst(nightMode: Boolean = false) {
         if (caps.supportsRaw && rawReader != null && caps.rawSize != null) {
-            captureHdrPlusRawBurst()
+            captureHdrPlusRawBurst(nightMode)
         } else if (yuvReader != null && caps.maxYuvSize != null) {
-            captureHdrPlusYuvBurst()
+            captureHdrPlusYuvBurst(nightMode)
         } else {
             events.onError("No HDR+ capture output available for ${caps.facingLabel}")
         }
     }
 
-    private fun captureHdrPlusRawBurst() {
+    private fun captureHdrPlusRawBurst(nightMode: Boolean = false) {
         if (isCapturing.getAndSet(true)) return
         val cam = cameraDevice ?: run { isCapturing.set(false); return }
         val session = captureSession ?: run { isCapturing.set(false); return }
         val rawSurf = rawReader?.surface ?: run { isCapturing.set(false); return }
         val rawSize = caps.rawSize ?: run { isCapturing.set(false); return }
 
-        val nFrames = manual.hdrBurstCount.coerceIn(3, 9)
-        events.onStatus("${caps.facingLabel} HDR+ capturing $nFrames underexposed RAW frames...")
+        val nFrames = if (nightMode) 9 else manual.hdrBurstCount.coerceIn(3, 9)
+        val captureStartMs = System.currentTimeMillis()
+        if (nightMode) events.onNightProgress(0f, 5f, 0)
+        events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT gathering light • $nFrames aligned RAW frames..." else "${caps.facingLabel} HDR+ capturing $nFrames underexposed RAW frames...")
 
         val frames = mutableListOf<ByteBuffer>()
         val strides = mutableListOf<Int>()
@@ -608,8 +613,9 @@ class CameraController(
 
         val baseExp = lastCaptureResult?.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 8_000_000L
         val baseIso = lastCaptureResult?.get(CaptureResult.SENSOR_SENSITIVITY) ?: 100
-        val hdrExp = (baseExp * 0.35).toLong().coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper)
-        val hdrIso = baseIso.coerceIn(caps.isoRange.lower, caps.isoRange.upper)
+        val nightFloorNs = minOf(caps.exposureRangeNs.upper, 500_000_000L)
+        val hdrExp = if (nightMode) maxOf(baseExp, nightFloorNs).coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper) else (baseExp * 0.35).toLong().coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper)
+        val hdrIso = if (nightMode) baseIso.coerceIn(caps.isoRange.lower, minOf(caps.isoRange.upper, 1600)) else baseIso.coerceIn(caps.isoRange.lower, caps.isoRange.upper)
 
         rawCallback = { img, _ ->
             try {
@@ -620,6 +626,7 @@ class CameraController(
                 synchronized(frames) {
                     frames.add(bufCopy)
                     strides.add(p.rowStride)
+                    if (nightMode) events.onNightProgress((System.currentTimeMillis() - captureStartMs) / 1000f, 5f, frames.size)
                     if (frames.size >= nFrames) {
                         rawCallback = null
                         framesDone.complete(Unit)
@@ -640,7 +647,7 @@ class CameraController(
                     set(CaptureRequest.SENSOR_SENSITIVITY, if (manual.autoExposure) hdrIso else manual.iso.coerceIn(caps.isoRange.lower, caps.isoRange.upper))
                 } else {
                     set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, caps.evToCompensationStep(-1.5))
+                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, caps.evToCompensationStep(if (nightMode) 0.7 else -1.5))
                 }
             }.build()
         }
@@ -664,7 +671,7 @@ class CameraController(
                     lastCaptureResult?.let { synchronized(results) { results.add(it) } }
                 }
                 val refMeta = synchronized(results) { results.firstOrNull() } ?: lastCaptureResult ?: error("Missing metadata")
-                events.onStatus("${caps.facingLabel} HDR+ merging $nFrames RAW frames (NEON)...")
+                events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT aligning and denoising RAW frames..." else "${caps.facingLabel} HDR+ merging $nFrames RAW frames (NEON)...")
 
                 val w = rawSize.width
                 val h = rawSize.height
@@ -701,12 +708,12 @@ class CameraController(
                     exposureNs = refMeta.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: hdrExp,
                     outRawBuffer = outRaw,
                     outRgbBuffer = outRgb,
-                    shadowLift = 0.65f,
-                    highlightCompress = 0.9f
+                    shadowLift = if (nightMode) 0.25f else 0.65f,
+                    highlightCompress = if (nightMode) 1.1f else 0.9f
                 )
                 frames.clear()
 
-                val prefix = if (caps.isFrontCamera) "HR_SF_HDRP" else "HR_HDRP"
+                val prefix = if (nightMode) { if (caps.isFrontCamera) "HR_SF_NIGHT" else "HR_NIGHT" } else if (caps.isFrontCamera) "HR_SF_HDRP" else "HR_HDRP"
                 val bmp = rgbBufferToBitmap(outRgb, w, h)
                 val uri = when (photoOutputFormat) {
                     PhotoOutputFormat.RAW -> DngWriter.writeMergedBayerBuffer(
@@ -719,7 +726,7 @@ class CameraController(
                 }
                 bmp.recycle()
                 withContext(Dispatchers.Main) {
-                    if (uri != null) events.onMediaSaved(uri, "${caps.facingLabel} HDR+ ${stats[1]}f ${photoOutputFormat.name} • disp ${"%.1f".format(stats[2] / 100f)}px")
+                    if (uri != null) events.onMediaSaved(uri, if (nightMode) "${caps.facingLabel} NIGHT ${stats[1]} frames • chroma NR • ${photoOutputFormat.name}" else "${caps.facingLabel} HDR+ ${stats[1]}f ${photoOutputFormat.name} • disp ${"%.1f".format(stats[2] / 100f)}px")
                     else events.onError("HDR+ save failed")
                 }
             } catch (_: CancellationException) {
@@ -727,20 +734,23 @@ class CameraController(
                 withContext(Dispatchers.Main) { events.onError("HDR+ error: ${t.message}") }
             } finally {
                 activeFrameCancel = null
+                if (nightMode) withContext(Dispatchers.Main) { events.onNightProgress(0f, 5f, 0) }
                 isCapturing.set(false)
             }
         }
     }
 
-    private fun captureHdrPlusYuvBurst() {
+    private fun captureHdrPlusYuvBurst(nightMode: Boolean = false) {
         if (isCapturing.getAndSet(true)) return
         val cam = cameraDevice ?: run { isCapturing.set(false); return }
         val session = captureSession ?: run { isCapturing.set(false); return }
         val yuvSurf = yuvReader?.surface ?: run { isCapturing.set(false); return }
         val yuvSize = caps.maxYuvSize ?: run { isCapturing.set(false); return }
 
-        val nFrames = manual.hdrBurstCount.coerceIn(3, 9)
-        events.onStatus("${caps.facingLabel} HDR+ capturing $nFrames clean YUV frames...")
+        val nFrames = if (nightMode) 9 else manual.hdrBurstCount.coerceIn(3, 9)
+        val captureStartMs = System.currentTimeMillis()
+        if (nightMode) events.onNightProgress(0f, 5f, 0)
+        events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT gathering light • $nFrames YUV frames..." else "${caps.facingLabel} HDR+ capturing $nFrames clean YUV frames...")
 
         val packedFrames = mutableListOf<PackedYuvFrame>()
         val results = mutableListOf<TotalCaptureResult>()
@@ -749,14 +759,16 @@ class CameraController(
 
         val baseExp = lastCaptureResult?.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 8_000_000L
         val baseIso = lastCaptureResult?.get(CaptureResult.SENSOR_SENSITIVITY) ?: 100
-        val hdrExp = (baseExp * 0.35).toLong().coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper)
-        val hdrIso = baseIso.coerceIn(caps.isoRange.lower, caps.isoRange.upper)
+        val nightFloorNs = minOf(caps.exposureRangeNs.upper, 500_000_000L)
+        val hdrExp = if (nightMode) maxOf(baseExp, nightFloorNs).coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper) else (baseExp * 0.35).toLong().coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper)
+        val hdrIso = if (nightMode) baseIso.coerceIn(caps.isoRange.lower, minOf(caps.isoRange.upper, 1600)) else baseIso.coerceIn(caps.isoRange.lower, caps.isoRange.upper)
 
         yuvCallback = { img, _ ->
             try {
                 val packed = packYuv420Image(img)
                 synchronized(packedFrames) {
                     packedFrames.add(packed)
+                    if (nightMode) events.onNightProgress((System.currentTimeMillis() - captureStartMs) / 1000f, 5f, packedFrames.size)
                     if (packedFrames.size >= nFrames) {
                         yuvCallback = null
                         framesDone.complete(Unit)
@@ -777,7 +789,7 @@ class CameraController(
                     set(CaptureRequest.SENSOR_SENSITIVITY, if (manual.autoExposure) hdrIso else manual.iso.coerceIn(caps.isoRange.lower, caps.isoRange.upper))
                 } else {
                     set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, caps.evToCompensationStep(-1.5))
+                    set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, caps.evToCompensationStep(if (nightMode) 0.7 else -1.5))
                 }
             }.build()
         }
@@ -811,7 +823,7 @@ class CameraController(
                 packedFrames.clear()
 
                 val bmp = rgbBufferToBitmap(outRgb, w, h)
-                val prefix = if (caps.isFrontCamera) "HR_SF_HDRP" else "HR_HDRP"
+                val prefix = if (nightMode) { if (caps.isFrontCamera) "HR_SF_NIGHT" else "HR_NIGHT" } else if (caps.isFrontCamera) "HR_SF_HDRP" else "HR_HDRP"
                 val uri = when (photoOutputFormat) {
                     PhotoOutputFormat.RAW -> null
                     PhotoOutputFormat.PNG -> MediaSaver.savePngBitmap(context, bmp, prefix, exifOrientation())
@@ -827,6 +839,7 @@ class CameraController(
                 withContext(Dispatchers.Main) { events.onError("HDR+ YUV error: ${t.message}") }
             } finally {
                 activeFrameCancel = null
+                if (nightMode) withContext(Dispatchers.Main) { events.onNightProgress(0f, 5f, 0) }
                 isCapturing.set(false)
             }
         }
