@@ -54,7 +54,7 @@ class VideoEncoder(
                 MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
             )
-            setInteger(MediaFormat.KEY_BIT_RATE, profile.bitrateMbps * 1_000_000)
+            // Max Mode requests a high ceiling; the selected hardware encoder clamps it below.
             setInteger(MediaFormat.KEY_FRAME_RATE, profile.fps)
             setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, profile.iFrameIntervalSec)
             setInteger(
@@ -86,10 +86,8 @@ class VideoEncoder(
         val vCaps = try { encoder.codecInfo.getCapabilitiesForType(mime).videoCapabilities } catch (_: Throwable) { null }
         if (vCaps != null) {
             val maxBitrate = vCaps.bitrateRange.upper
-            val reqBitrate = profile.bitrateMbps * 1_000_000
-            if (reqBitrate > maxBitrate) {
-                format.setInteger(MediaFormat.KEY_BIT_RATE, maxBitrate)
-            }
+            val requestedBitrate = profile.bitrateMbps * 1_000_000
+            format.setInteger(MediaFormat.KEY_BIT_RATE, requestedBitrate.coerceIn(vCaps.bitrateRange.lower, maxBitrate))
         }
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -134,7 +132,7 @@ class VideoEncoder(
             }
             val af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
             }
             val ac = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
