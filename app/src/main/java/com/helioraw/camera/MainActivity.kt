@@ -77,6 +77,7 @@ class MainActivity : Activity(), CameraEvents {
     private lateinit var pillZebra: TextView
     private lateinit var pillLut: TextView
     private lateinit var pillFps: TextView
+    private lateinit var pillMax: TextView
 
     private var peaking = false
     private var zebra = false
@@ -150,6 +151,7 @@ class MainActivity : Activity(), CameraEvents {
         pillZebra = findViewById(R.id.pillZebra)
         pillLut = findViewById(R.id.pillLut)
         pillFps = findViewById(R.id.pillFps)
+        pillMax = findViewById(R.id.pillMax)
 
         btnSwitchCam.visibility = if (hasFrontCam) View.VISIBLE else View.GONE
     }
@@ -264,6 +266,11 @@ class MainActivity : Activity(), CameraEvents {
         // Max Mode keeps H-LOG and temporal/spatial noise reduction enabled for video.
         pillLog.isClickable = false
         pillNr.isClickable = false
+        pillMax.setOnClickListener {
+            maxModeEnabled = !maxModeEnabled
+            syncPipelineFlags()
+            updateModeStatusText()
+        }
         pillPeak.setOnClickListener { peaking = !peaking; syncPipelineFlags() }
         pillZebra.setOnClickListener { zebra = !zebra; syncPipelineFlags() }
         pillLut.setOnClickListener { lut = !lut; syncPipelineFlags() }
@@ -404,6 +411,8 @@ class MainActivity : Activity(), CameraEvents {
             showPeaking = peaking,
             applyDither = true
         )
+        pillMax.text = if (maxModeEnabled) "MAX ON" else "MAX OFF"
+        pillMax.setBackgroundResource(if (maxModeEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
         pillLog.text = "H-LOG"
         pillLog.setBackgroundResource(R.drawable.bg_pill_active)
         pillEdge.setBackgroundResource(R.drawable.bg_pill_active)
