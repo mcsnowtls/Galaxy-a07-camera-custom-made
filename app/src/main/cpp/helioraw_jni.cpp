@@ -35,13 +35,15 @@ Java_com_helioraw_camera_imaging_NativeProcessor_nativeDestroyLongExpStacker(
 
 JNIEXPORT void JNICALL
 Java_com_helioraw_camera_imaging_NativeProcessor_nativeSetDarkFrame(
-    JNIEnv* env, jobject, jlong handle, jobject buffer, jint rowStrideBytes
+    JNIEnv* env, jobject, jlong handle, jobject buffer, jint rowStrideBytes, jfloatArray blackLevelArr
 ) {
     auto* stacker = reinterpret_cast<LongExposureStacker*>(handle);
-    if (!stacker || !buffer) return;
+    if (!stacker || !buffer || !blackLevelArr) return;
     auto* ptr = reinterpret_cast<const uint16_t*>(env->GetDirectBufferAddress(buffer));
     if (!ptr) return;
-    stacker->setDarkFrame(ptr, rowStrideBytes / 2);
+    float bl[4] = {0, 0, 0, 0};
+    env->GetFloatArrayRegion(blackLevelArr, 0, 4, bl);
+    stacker->setDarkFrame(ptr, rowStrideBytes / 2, bl);
 }
 
 JNIEXPORT jint JNICALL
