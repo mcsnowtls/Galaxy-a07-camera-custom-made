@@ -214,6 +214,7 @@ class MainActivity : Activity(), CameraEvents {
         specBadge.text = "${caps.facingLabel} • ${caps.hardwareLevelName} • $formatTag $sizeText"
 
         btnSwitchCam.text = if (caps.isFrontCamera) "REAR" else "SELFIE"
+        chipDarkFrame.visibility = if (caps.supportsRaw) View.VISIBLE else View.GONE
         btnSwitchCam.setBackgroundResource(if (caps.isFrontCamera) R.drawable.bg_pill_active else R.drawable.bg_pill)
         tabRaw.text = "PHOTO"
 
