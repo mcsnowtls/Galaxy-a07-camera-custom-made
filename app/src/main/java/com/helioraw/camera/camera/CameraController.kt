@@ -855,7 +855,8 @@ class CameraController(
                     iso = (refMeta?.get(CaptureResult.SENSOR_SENSITIVITY) ?: hdrIso).toFloat(),
                     outRgbBuffer = outRgb,
                     shadowLift = if (nightMode) 0.25f else 0.65f,
-                    highlightCompress = if (nightMode) 1.1f else 0.9f
+                    highlightCompress = if (nightMode) 1.1f else 0.9f,
+                    chromaNoiseScale = if (caps.isFrontCamera) 0.88f else 1.0f
                 )
                 packedFrames.clear()
 
