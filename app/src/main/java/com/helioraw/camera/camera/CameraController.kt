@@ -671,7 +671,7 @@ class CameraController(
                     lastCaptureResult?.let { synchronized(results) { results.add(it) } }
                 }
                 val refMeta = synchronized(results) { results.firstOrNull() } ?: lastCaptureResult ?: error("Missing metadata")
-                events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT aligning and denoising RAW frames..." else "${caps.facingLabel} HDR+ merging $nFrames RAW frames (NEON)...")
+                events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT processing • alignment + chroma NR (est. 1–3s)..." else "${caps.facingLabel} HDR+ merging $nFrames RAW frames (NEON)...")
 
                 val w = rawSize.width
                 val h = rawSize.height
@@ -806,7 +806,7 @@ class CameraController(
                 val refMeta = synchronized(results) { results.firstOrNull() } ?: lastCaptureResult
                 val w = yuvSize.width
                 val h = yuvSize.height
-                events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT aligning YUV frames and reducing chroma noise..." else "${caps.facingLabel} HDR+ merging $nFrames YUV frames (NEON)...")
+                events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT processing • YUV alignment + chroma NR (est. 1–3s)..." else "${caps.facingLabel} HDR+ merging $nFrames YUV frames (NEON)...")
 
                 val outRgb = ByteBuffer.allocateDirect(w * h * 3).order(ByteOrder.nativeOrder())
                 val stats = NativeProcessor.nativeMergeHdrPlusYuv(
@@ -926,8 +926,10 @@ class CameraController(
                     rawCallback = null
                     activeFrameCancel = null
                     NativeProcessor.nativeSetDarkFrame(handle, darkBuffer, darkStride, caps.blackLevel)
-                    events.onStatus("ASTRO: remove lens cover now • starting in 5 seconds...")
-                    delay(5_000)
+                    for (countdown in 5 downTo 1) {
+                        events.onStatus("ASTRO: remove lens cover • capture starts in ${countdown}s")
+                        delay(1_000)
+                    }
                     startWall = System.currentTimeMillis()
                 }
                 while (isLongExposing.get()) {
