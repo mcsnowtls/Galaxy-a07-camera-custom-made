@@ -322,7 +322,10 @@ class MainActivity : Activity(), CameraEvents {
             currentMode = m
             listOf(tabHdr to ShootMode.HDR_PLUS, tabRaw to ShootMode.RAW, tabVideo to ShootMode.VIDEO, tabLong to ShootMode.LONG_EXP)
                 .forEach { (tv, mode) ->
-                    tv.setTextColor(if (mode == m) 0xFFFFD166.toInt() else 0xAAFFFFFF.toInt())
+                    val selected = mode == m
+                    tv.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xB8D0E2FF.toInt())
+                    tv.setBackgroundResource(if (selected) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+                    tv.alpha = if (selected) 1f else 0.82f
                 }
             longExpBar.visibility = if (m == ShootMode.LONG_EXP) View.VISIBLE else View.GONE
             shutterCore.setBackgroundResource(if (m == ShootMode.VIDEO) R.drawable.bg_shutter_video else R.drawable.bg_shutter_photo)
@@ -332,6 +335,7 @@ class MainActivity : Activity(), CameraEvents {
         tabRaw.setOnClickListener { selectMode(ShootMode.RAW) }
         tabVideo.setOnClickListener { selectMode(ShootMode.VIDEO) }
         tabLong.setOnClickListener { selectMode(ShootMode.LONG_EXP) }
+        selectMode(currentMode)
 
         val chip30 = findViewById<TextView>(R.id.chip30s)
         val chip60 = findViewById<TextView>(R.id.chip60s)
