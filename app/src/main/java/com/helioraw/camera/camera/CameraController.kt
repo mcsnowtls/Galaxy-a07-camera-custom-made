@@ -54,7 +54,8 @@ data class ManualSettings(
     val hdrBurstCount: Int = 7,
     val longExpTargetSec: Int = 30,
     val longExpSubFrameSec: Float = 0f,
-    val longExpMode: Int = 0
+    val longExpMode: Int = 0,
+    val longExpDarkFrame: Boolean = false
 )
 
 interface CameraEvents {
@@ -830,6 +831,44 @@ class CameraController(
             var refMeta: TotalCaptureResult? = null
             var framesStacked = 0
             try {
+                if (manual.longExpDarkFrame) {
+                    events.onStatus("ASTRO: cover the lens • capturing dark frame...")
+                    val darkDone = CompletableDeferred<Pair<ByteBuffer, Int>>()
+                    activeFrameCancel = { darkDone.cancel() }
+                    rawCallback = { img, _ ->
+                        try {
+                            val plane = img.planes[0]
+                            val copy = ByteBuffer.allocateDirect(plane.buffer.remaining()).order(ByteOrder.nativeOrder())
+                            copy.put(plane.buffer)
+                            copy.flip()
+                            darkDone.complete(copy to plane.rowStride)
+                        } finally { img.close() }
+                    }
+                    val darkRequest = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                        addTarget(rawSurf)
+                        configureUnprocessedBase(this, forVideo = false)
+                        if (caps.supportsManualSensor) {
+                            set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+                            set(CaptureRequest.SENSOR_EXPOSURE_TIME, subExpNs)
+                            set(CaptureRequest.SENSOR_SENSITIVITY, subIso)
+                        }
+                        if (!caps.supportsFixedFocus) {
+                            set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+                            set(CaptureRequest.LENS_FOCUS_DISTANCE, manual.focusDistance.coerceIn(0f, caps.minFocusDistance))
+                        }
+                    }
+                    session.capture(darkRequest.build(), object : CameraCaptureSession.CaptureCallback() {
+                        override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) { refMeta = result }
+                        override fun onCaptureFailed(s: CameraCaptureSession, r: CaptureRequest, failure: CaptureFailure) {
+                            darkDone.completeExceptionally(RuntimeException("Dark-frame capture failed: " + failure.reason))
+                        }
+                    }, camHandler)
+                    val (darkBuffer, darkStride) = darkDone.await()
+                    rawCallback = null
+                    activeFrameCancel = null
+                    NativeProcessor.nativeSetDarkFrame(handle, darkBuffer, darkStride, caps.blackLevel)
+                    events.onStatus("ASTRO: dark frame calibrated • stacking...")
+                }
                 while (isLongExposing.get()) {
                     val elapsedSec = (System.currentTimeMillis() - startWall) / 1000f
                     if (elapsedSec >= targetSec) break
