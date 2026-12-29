@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -827,7 +828,7 @@ class CameraController(
         val prevBuf = ByteBuffer.allocateDirect(prevW * prevH * 4).order(ByteOrder.nativeOrder())
 
         scope.launch {
-            val startWall = System.currentTimeMillis()
+            var startWall = System.currentTimeMillis()
             var refMeta: TotalCaptureResult? = null
             var framesStacked = 0
             try {
@@ -867,7 +868,9 @@ class CameraController(
                     rawCallback = null
                     activeFrameCancel = null
                     NativeProcessor.nativeSetDarkFrame(handle, darkBuffer, darkStride, caps.blackLevel)
-                    events.onStatus("ASTRO: dark frame calibrated • stacking...")
+                    events.onStatus("ASTRO: remove lens cover now • starting in 5 seconds...")
+                    delay(5_000)
+                    startWall = System.currentTimeMillis()
                 }
                 while (isLongExposing.get()) {
                     val elapsedSec = (System.currentTimeMillis() - startWall) / 1000f
