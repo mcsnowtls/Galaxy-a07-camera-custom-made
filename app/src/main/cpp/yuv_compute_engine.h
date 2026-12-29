@@ -31,7 +31,8 @@ YuvHdrResult mergeHdrPlusYuvBurst(
     int height,
     float iso,
     float shadowLiftStrength,
-    float highlightCompress
+    float highlightCompress,
+    float chromaNoiseScale = 1.0f
 );
 
 class LongExposureYuvStacker {
