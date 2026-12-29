@@ -194,6 +194,7 @@
             android:layout_marginBottom="14dp">
 
             <TextView android:id="@+id/tabHdr" style="@style/ModeTab" android:text="HDR+" android:textColor="#FFD166" />
+            <TextView android:id="@+id/tabNight" style="@style/ModeTab" android:text="NIGHT" />
             <TextView android:id="@+id/tabRaw" style="@style/ModeTab" android:text="RAW" />
             <TextView android:id="@+id/tabVideo" style="@style/ModeTab" android:text="VIDEO" />
             <TextView android:id="@+id/tabLong" style="@style/ModeTab" android:text="ASTRO" />
