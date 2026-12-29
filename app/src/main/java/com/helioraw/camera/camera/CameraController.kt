@@ -13,6 +13,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ExifInterface
 import android.media.Image
@@ -97,6 +98,7 @@ class CameraController(
     private var videoPfd: ParcelFileDescriptor? = null
 
     private var lastCaptureResult: TotalCaptureResult? = null
+    @Volatile private var lastFaceMeteringRect: android.graphics.Rect? = null
     private var videoUri: Uri? = null
 
     @Volatile var manual = initialManual
@@ -268,6 +270,7 @@ class CameraController(
             b.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, faceMode)
         } else if (caps.supportsFaceDetectOff) {
             b.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, CameraMetadata.STATISTICS_FACE_DETECT_MODE_OFF)
+            lastFaceMeteringRect = null
         }
         b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
         b.set(CaptureRequest.CONTROL_SCENE_MODE, CameraMetadata.CONTROL_SCENE_MODE_DISABLED)
@@ -331,18 +334,53 @@ class CameraController(
                     set(CaptureRequest.CONTROL_AWB_LOCK, true)
                 }
             }
-            session.setRepeatingRequest(b.build(), object : CameraCaptureSession.CaptureCallback() {
+            lateinit var previewCallback: CameraCaptureSession.CaptureCallback
+            previewCallback = object : CameraCaptureSession.CaptureCallback() {
                 override fun onCaptureCompleted(s: CameraCaptureSession, r: CaptureRequest, result: TotalCaptureResult) {
                     lastCaptureResult = result
-                    val ts = result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return
-                    synchronized(pendingResults) {
-                        pendingResults[ts] = result
-                        if (pendingResults.size > 24) {
-                            pendingResults.keys.minOrNull()?.let { pendingResults.remove(it) }
+                    val ts = result.get(CaptureResult.SENSOR_TIMESTAMP)
+                    if (ts != null) {
+                        synchronized(pendingResults) {
+                            pendingResults[ts] = result
+                            if (pendingResults.size > 24) {
+                                pendingResults.keys.minOrNull()?.let { pendingResults.remove(it) }
+                            }
                         }
                     }
+
+                    // Use the detected face as the AF/AE metering target. This changes focus/metering only;
+                    // no face retouching, smoothing, sharpening or synthetic detail is applied.
+                    if (faceDetectionEnabled && !caps.supportsFixedFocus) {
+                        val faces = result.get(CaptureResult.STATISTICS_FACES)
+                        val face = faces?.maxByOrNull { it.score }
+                        val bounds = face?.bounds
+                        val maxAf = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+                        val maxAe = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+                        if (bounds != null && (maxAf > 0 || maxAe > 0) && bounds != lastFaceMeteringRect) {
+                            lastFaceMeteringRect = android.graphics.Rect(bounds)
+                            try {
+                                val updated = cam.createCaptureRequest(template).apply {
+                                    addTarget(surf)
+                                    configureUnprocessedBase(this, forVideo = isRecording.get(), applyVideoToneCurve = true)
+                                    if (isRecording.get()) {
+                                        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, caps.pickBestFpsRange(videoProfile.fps))
+                                        set(CaptureRequest.CONTROL_AWB_LOCK, true)
+                                    }
+                                    val region = MeteringRectangle(android.graphics.Rect(bounds), MeteringRectangle.METERING_WEIGHT_MAX)
+                                    if (maxAf > 0) set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+                                    if (maxAe > 0) set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+                                }
+                                session.setRepeatingRequest(updated.build(), previewCallback, camHandler)
+                            } catch (_: Throwable) {
+                                // Ignore a metering update if the camera session is transitioning.
+                            }
+                        }
+                    } else if (!faceDetectionEnabled) {
+                        lastFaceMeteringRect = null
+                    }
                 }
-            }, camHandler)
+            }
+            session.setRepeatingRequest(b.build(), previewCallback, camHandler)
         } catch (_: Throwable) {
             // Session/device closed during mode or lens transition
         }
