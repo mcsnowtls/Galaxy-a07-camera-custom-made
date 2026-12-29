@@ -320,49 +320,63 @@ static inline uint8_t linearToSrgb8(float v) {
 }
 
 static void reduceChromaNoise(std::vector<float>& rgb, int w, int h, float iso) {
-    // Chroma-only, edge-aware smoothing. Luma is preserved to avoid waxy faces
-    // and loss of fine street texture. Strength rises gradually with sensor ISO.
+    // Edge-aware chroma-only smoothing. Three rolling rows keep memory bounded;
+    // luminance is preserved, so fine edges and natural skin texture remain intact.
     const float strength = clampf((iso - 250.0f) / 2200.0f, 0.0f, 0.48f);
     if (strength < 0.02f || w < 3 || h < 3) return;
-    const size_t count = static_cast<size_t>(w) * h;
-    std::vector<float> cb(count), cr(count), lum(count);
-    for (size_t i = 0; i < count; ++i) {
-        const float r = rgb[3 * i], g = rgb[3 * i + 1], b = rgb[3 * i + 2];
-        lum[i] = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-        cb[i] = (b - lum[i]) * 0.5389f;
-        cr[i] = (r - lum[i]) * 0.6350f;
-    }
-    std::vector<float> outCb(cb), outCr(cr);
+    struct ChromaRow {
+        std::vector<float> y, cb, cr;
+        explicit ChromaRow(int width) : y(width), cb(width), cr(width) {}
+    };
+    auto loadRow = [&](int row, ChromaRow& out) {
+        const size_t base = static_cast<size_t>(row) * w * 3;
+        for (int x = 0; x < w; ++x) {
+            const float r = rgb[base + 3 * x];
+            const float g = rgb[base + 3 * x + 1];
+            const float b = rgb[base + 3 * x + 2];
+            const float yv = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+            out.y[x] = yv;
+            out.cb[x] = (b - yv) * 0.5389f;
+            out.cr[x] = (r - yv) * 0.6350f;
+        }
+    };
+    ChromaRow prev(w), curr(w), next(w);
+    loadRow(0, prev);
+    loadRow(1, curr);
+    loadRow(2, next);
     for (int y = 1; y < h - 1; ++y) {
         for (int x = 1; x < w - 1; ++x) {
-            const size_t i = static_cast<size_t>(y) * w + x;
+            const float centerY = curr.y[x];
             float sumCb = 0.0f, sumCr = 0.0f, weightSum = 0.0f;
-            const float centerY = lum[i];
             for (int dy = -1; dy <= 1; ++dy) {
+                const ChromaRow& row = dy < 0 ? prev : (dy > 0 ? next : curr);
                 for (int dx = -1; dx <= 1; ++dx) {
-                    const size_t j = static_cast<size_t>(y + dy) * w + (x + dx);
-                    const float d = std::fabs(lum[j] - centerY);
+                    const int xx = x + dx;
+                    const float d = std::fabs(row.y[xx] - centerY);
                     const float spatial = (dx == 0 && dy == 0) ? 1.0f : ((dx == 0 || dy == 0) ? 0.72f : 0.5f);
                     const float weight = spatial * std::exp(-d * 10.0f);
-                    sumCb += cb[j] * weight;
-                    sumCr += cr[j] * weight;
+                    sumCb += row.cb[xx] * weight;
+                    sumCr += row.cr[xx] * weight;
                     weightSum += weight;
                 }
             }
             const float avgCb = sumCb / std::max(1e-6f, weightSum);
             const float avgCr = sumCr / std::max(1e-6f, weightSum);
-            outCb[i] = cb[i] * (1.0f - strength) + avgCb * strength;
-            outCr[i] = cr[i] * (1.0f - strength) + avgCr * strength;
+            const float cb = curr.cb[x] * (1.0f - strength) + avgCb * strength;
+            const float cr = curr.cr[x] * (1.0f - strength) + avgCr * strength;
+            const float r = centerY + cr / 0.6350f;
+            const float b = centerY + cb / 0.5389f;
+            const float g = (centerY - 0.2126f * r - 0.0722f * b) / 0.7152f;
+            const size_t i = (static_cast<size_t>(y) * w + x) * 3;
+            rgb[i] = std::max(0.0f, r);
+            rgb[i + 1] = std::max(0.0f, g);
+            rgb[i + 2] = std::max(0.0f, b);
         }
-    }
-    for (size_t i = 0; i < count; ++i) {
-        const float yv = lum[i];
-        const float r = yv + outCr[i] / 0.6350f;
-        const float b = yv + outCb[i] / 0.5389f;
-        const float g = (yv - 0.2126f * r - 0.0722f * b) / 0.7152f;
-        rgb[3 * i] = std::max(0.0f, r);
-        rgb[3 * i + 1] = std::max(0.0f, g);
-        rgb[3 * i + 2] = std::max(0.0f, b);
+        if (y + 2 < h) {
+            prev.y.swap(curr.y); prev.cb.swap(curr.cb); prev.cr.swap(curr.cr);
+            curr.y.swap(next.y); curr.cb.swap(next.cb); curr.cr.swap(next.cr);
+            loadRow(y + 2, next);
+        }
     }
 }
 
