@@ -465,7 +465,8 @@ YuvHdrResult mergeHdrPlusYuvBurst(
     int height,
     float iso,
     float shadowLiftStrength,
-    float highlightCompress
+    float highlightCompress,
+    float chromaNoiseScale
 ) {
     YuvHdrResult result;
     const int n = static_cast<int>(frames.size());
