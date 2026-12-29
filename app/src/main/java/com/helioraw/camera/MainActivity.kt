@@ -81,6 +81,7 @@ class MainActivity : Activity(), CameraEvents {
     private lateinit var pillMax: TextView
     private lateinit var pillFormat: TextView
     private lateinit var pillFace: TextView
+    private lateinit var chipDarkFrame: TextView
 
     private var peaking = false
     private var zebra = false
@@ -159,6 +160,7 @@ class MainActivity : Activity(), CameraEvents {
         pillMax = findViewById(R.id.pillMax)
         pillFormat = findViewById(R.id.pillFormat)
         pillFace = findViewById(R.id.pillFace)
+        chipDarkFrame = findViewById(R.id.chipDarkFrame)
 
         btnSwitchCam.visibility = if (hasFrontCam) View.VISIBLE else View.GONE
     }
@@ -330,6 +332,28 @@ class MainActivity : Activity(), CameraEvents {
         val chip90 = findViewById<TextView>(R.id.chip90s)
         val chip240 = findViewById<TextView>(R.id.chip240s)
         val chipMode = findViewById<TextView>(R.id.chipStackMode)
+        chipDarkFrame.text = if (sharedManual.longExpDarkFrame) "DARK ON" else "DARK OFF"
+        chipDarkFrame.setBackgroundResource(if (sharedManual.longExpDarkFrame) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        chipDarkFrame.setOnClickListener {
+            if (sharedManual.longExpDarkFrame) {
+                sharedManual = sharedManual.copy(longExpDarkFrame = false)
+                controller?.manual = sharedManual
+                chipDarkFrame.text = "DARK OFF"
+                chipDarkFrame.setBackgroundResource(R.drawable.bg_pill)
+            } else {
+                AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Dark-frame calibration")
+                    .setMessage("Before starting an astrophotography capture, cover the rear camera lens completely. HelioRaw will capture one dark frame using the same exposure and ISO, then subtract its sensor-noise pattern from the light frames. Remove the lens cover before the actual sky capture.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Enable") { _, _ ->
+                        sharedManual = sharedManual.copy(longExpDarkFrame = true)
+                        controller?.manual = sharedManual
+                        chipDarkFrame.text = "DARK ON"
+                        chipDarkFrame.setBackgroundResource(R.drawable.bg_pill_active)
+                    }
+                    .show()
+            }
+        }
 
         fun selectDur(sec: Int) {
             sharedManual = sharedManual.copy(longExpTargetSec = sec)
