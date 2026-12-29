@@ -156,6 +156,7 @@
             <TextView android:id="@+id/chip30s" style="@style/HudPill" android:background="@drawable/bg_pill_active" android:text="30s" />
             <TextView android:id="@+id/chip60s" style="@style/HudPill" android:text="1:00" />
             <TextView android:id="@+id/chip90s" style="@style/HudPill" android:text="1:30" />
+            <TextView android:id="@+id/chip240s" style="@style/HudPill" android:text="4:00 ASTRO" />
             <TextView android:id="@+id/chipStackMode" style="@style/HudPill" android:text="MEAN" />
         </LinearLayout>
 
@@ -169,7 +170,7 @@
             <TextView android:id="@+id/tabHdr" style="@style/ModeTab" android:text="HDR+" android:textColor="#FFD166" />
             <TextView android:id="@+id/tabRaw" style="@style/ModeTab" android:text="RAW" />
             <TextView android:id="@+id/tabVideo" style="@style/ModeTab" android:text="VIDEO" />
-            <TextView android:id="@+id/tabLong" style="@style/ModeTab" android:text="LONG EXP" />
+            <TextView android:id="@+id/tabLong" style="@style/ModeTab" android:text="ASTRO" />
         </LinearLayout>
 
         <RelativeLayout
