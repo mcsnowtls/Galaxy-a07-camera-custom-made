@@ -187,7 +187,11 @@ class MainActivity : Activity(), CameraEvents {
 
     private fun openActiveCamera(holder: SurfaceHolder) {
         controller?.close()
-        val c = CameraController(this@MainActivity, caps, this@MainActivity, sharedManual)
+        val displayRotationDegrees = (windowManager.defaultDisplay.rotation * 90) % 360
+        val c = CameraController(
+            this@MainActivity, caps, this@MainActivity, sharedManual,
+            displayRotationDegrees = displayRotationDegrees
+        )
         controller = c
         refreshCameraUiLabels()
         syncPipelineFlags()
