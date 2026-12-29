@@ -27,6 +27,7 @@ import com.helioraw.camera.camera.CameraEvents
 import com.helioraw.camera.camera.HardwareDiagnostics
 import com.helioraw.camera.camera.LogTonemapCurves
 import com.helioraw.camera.camera.ManualSettings
+import com.helioraw.camera.camera.PhotoOutputFormat
 import com.helioraw.camera.gl.RenderFlags
 import com.helioraw.camera.ui.ExposureProgressRing
 import com.helioraw.camera.video.VideoCodecChoice
@@ -78,6 +79,8 @@ class MainActivity : Activity(), CameraEvents {
     private lateinit var pillLut: TextView
     private lateinit var pillFps: TextView
     private lateinit var pillMax: TextView
+    private lateinit var pillFormat: TextView
+    private lateinit var pillFace: TextView
 
     private var peaking = false
     private var zebra = false
@@ -85,6 +88,8 @@ class MainActivity : Activity(), CameraEvents {
     private var logEnabled = true
     private var nrOff = false
     private var maxModeEnabled = true
+    private var photoOutputFormat = PhotoOutputFormat.JPEG
+    private var faceDetectionEnabled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -152,6 +157,8 @@ class MainActivity : Activity(), CameraEvents {
         pillLut = findViewById(R.id.pillLut)
         pillFps = findViewById(R.id.pillFps)
         pillMax = findViewById(R.id.pillMax)
+        pillFormat = findViewById(R.id.pillFormat)
+        pillFace = findViewById(R.id.pillFace)
 
         btnSwitchCam.visibility = if (hasFrontCam) View.VISIBLE else View.GONE
     }
@@ -206,7 +213,7 @@ class MainActivity : Activity(), CameraEvents {
 
         btnSwitchCam.text = if (caps.isFrontCamera) "REAR" else "SELFIE"
         btnSwitchCam.setBackgroundResource(if (caps.isFrontCamera) R.drawable.bg_pill_active else R.drawable.bg_pill)
-        tabRaw.text = if (caps.supportsRaw) "RAW" else "CLEAN"
+        tabRaw.text = "PHOTO"
 
         val activeVid = caps.pickBestVideoSize()
         val activeFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
@@ -270,6 +277,21 @@ class MainActivity : Activity(), CameraEvents {
             maxModeEnabled = !maxModeEnabled
             syncPipelineFlags()
             updateModeStatusText()
+        }
+        pillFormat.setOnClickListener {
+            photoOutputFormat = when (photoOutputFormat) {
+                PhotoOutputFormat.JPEG -> PhotoOutputFormat.PNG
+                PhotoOutputFormat.PNG -> PhotoOutputFormat.RAW
+                PhotoOutputFormat.RAW -> PhotoOutputFormat.JPEG
+            }
+            controller?.photoOutputFormat = photoOutputFormat
+            updatePhotoControls()
+        }
+        pillFace.setOnClickListener {
+            faceDetectionEnabled = !faceDetectionEnabled
+            controller?.faceDetectionEnabled = faceDetectionEnabled
+            controller?.applyPreviewSettings()
+            updatePhotoControls()
         }
         pillPeak.setOnClickListener { peaking = !peaking; syncPipelineFlags() }
         pillZebra.setOnClickListener { zebra = !zebra; syncPipelineFlags() }
@@ -374,8 +396,8 @@ class MainActivity : Activity(), CameraEvents {
             val c = controller ?: return@setOnClickListener
             c.manual = sharedManual
             when (currentMode) {
-                ShootMode.HDR_PLUS -> c.captureHdrPlusBurst()
-                ShootMode.RAW -> c.captureSingleRaw()
+                ShootMode.HDR_PLUS -> { c.photoOutputFormat = photoOutputFormat; c.faceDetectionEnabled = faceDetectionEnabled; c.captureHdrPlusBurst() }
+                ShootMode.RAW -> { c.photoOutputFormat = photoOutputFormat; c.faceDetectionEnabled = faceDetectionEnabled; c.capturePhoto() }
                 ShootMode.VIDEO -> {
                     val rec = c.toggleVideoRecording()
                     shutterRing.progress = if (rec) 1f else 0f
@@ -388,6 +410,15 @@ class MainActivity : Activity(), CameraEvents {
             val uri = lastSavedUri ?: return@setOnClickListener
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, contentResolver.getType(uri) ?: "image/*"))
         }
+    }
+
+    private fun updatePhotoControls() {
+        pillFormat.text = photoOutputFormat.name
+        pillFormat.setBackgroundResource(if (photoOutputFormat == PhotoOutputFormat.JPEG) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillFace.text = if (faceDetectionEnabled) "FACE ON" else "FACE OFF"
+        pillFace.setBackgroundResource(if (faceDetectionEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        controller?.photoOutputFormat = photoOutputFormat
+        controller?.faceDetectionEnabled = faceDetectionEnabled
     }
 
     private fun syncPipelineFlags() {
@@ -411,6 +442,7 @@ class MainActivity : Activity(), CameraEvents {
             showPeaking = peaking,
             applyDither = true
         )
+        updatePhotoControls()
         pillMax.text = if (maxModeEnabled) "MAX ON" else "MAX OFF"
         pillMax.setBackgroundResource(if (maxModeEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
         pillLog.text = "H-LOG"
