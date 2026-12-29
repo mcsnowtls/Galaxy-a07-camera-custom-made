@@ -185,7 +185,8 @@ Java_com_helioraw_camera_imaging_NativeProcessor_nativeMergeHdrPlusYuv(
     jfloat iso,
     jobject outRgbBuffer,
     jfloat shadowLift,
-    jfloat highlightCompress
+    jfloat highlightCompress,
+    jfloat chromaNoiseScale
 ) {
     const int n = env->GetArrayLength(yBuffers);
     std::vector<YuvFrameView> views;
