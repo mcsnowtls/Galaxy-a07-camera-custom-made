@@ -319,6 +319,53 @@ static inline uint8_t linearToSrgb8(float v) {
     return static_cast<uint8_t>(std::lround(clampf(s * 255.0f, 0.0f, 255.0f)));
 }
 
+static void reduceChromaNoise(std::vector<float>& rgb, int w, int h, float iso) {
+    // Chroma-only, edge-aware smoothing. Luma is preserved to avoid waxy faces
+    // and loss of fine street texture. Strength rises gradually with sensor ISO.
+    const float strength = clampf((iso - 250.0f) / 2200.0f, 0.0f, 0.48f);
+    if (strength < 0.02f || w < 3 || h < 3) return;
+    const size_t count = static_cast<size_t>(w) * h;
+    std::vector<float> cb(count), cr(count), lum(count);
+    for (size_t i = 0; i < count; ++i) {
+        const float r = rgb[3 * i], g = rgb[3 * i + 1], b = rgb[3 * i + 2];
+        lum[i] = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+        cb[i] = (b - lum[i]) * 0.5389f;
+        cr[i] = (r - lum[i]) * 0.6350f;
+    }
+    std::vector<float> outCb(cb), outCr(cr);
+    for (int y = 1; y < h - 1; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            float sumCb = 0.0f, sumCr = 0.0f, weightSum = 0.0f;
+            const float centerY = lum[i];
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const size_t j = static_cast<size_t>(y + dy) * w + (x + dx);
+                    const float d = std::fabs(lum[j] - centerY);
+                    const float spatial = (dx == 0 && dy == 0) ? 1.0f : ((dx == 0 || dy == 0) ? 0.72f : 0.5f);
+                    const float weight = spatial * std::exp(-d * 10.0f);
+                    sumCb += cb[j] * weight;
+                    sumCr += cr[j] * weight;
+                    weightSum += weight;
+                }
+            }
+            const float avgCb = sumCb / std::max(1e-6f, weightSum);
+            const float avgCr = sumCr / std::max(1e-6f, weightSum);
+            outCb[i] = cb[i] * (1.0f - strength) + avgCb * strength;
+            outCr[i] = cr[i] * (1.0f - strength) + avgCr * strength;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const float yv = lum[i];
+        const float r = yv + outCr[i] / 0.6350f;
+        const float b = yv + outCb[i] / 0.5389f;
+        const float g = (yv - 0.2126f * r - 0.0722f * b) / 0.7152f;
+        rgb[3 * i] = std::max(0.0f, r);
+        rgb[3 * i + 1] = std::max(0.0f, g);
+        rgb[3 * i + 2] = std::max(0.0f, b);
+    }
+}
+
 static std::vector<uint8_t> developBayerToSrgb(
     const std::vector<uint16_t>& bayer,
     const FrameMeta& meta,
@@ -387,6 +434,7 @@ static std::vector<uint8_t> developBayerToSrgb(
     }
     for (auto& th : workers) th.join();
 
+    reduceChromaNoise(linearRgb, w, h, meta.iso);
     bilateralToneMap(linearRgb, w, h, shadowLift, highlightCompress);
 
     std::vector<uint8_t> out(static_cast<size_t>(w) * h * 3);
