@@ -19,7 +19,8 @@ object NativeProcessor {
     external fun nativeSetDarkFrame(
         handle: Long,
         buffer: ByteBuffer,
-        rowStrideBytes: Int
+        rowStrideBytes: Int,
+        blackLevel: FloatArray
     )
 
     external fun nativeAccumulateLongExpFrame(
