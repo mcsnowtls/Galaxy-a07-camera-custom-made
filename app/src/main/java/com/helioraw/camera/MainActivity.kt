@@ -276,6 +276,10 @@ class MainActivity : Activity(), CameraEvents {
         // Max Mode keeps H-LOG and temporal/spatial noise reduction enabled for video.
         pillLog.isClickable = false
         pillNr.isClickable = false
+        pillEdge.isClickable = false
+        pillLog.alpha = 0.82f
+        pillNr.alpha = 0.82f
+        pillEdge.alpha = 0.62f
         pillMax.setOnClickListener {
             maxModeEnabled = !maxModeEnabled
             syncPipelineFlags()
@@ -300,13 +304,14 @@ class MainActivity : Activity(), CameraEvents {
         pillZebra.setOnClickListener { zebra = !zebra; syncPipelineFlags() }
         pillLut.setOnClickListener { lut = !lut; syncPipelineFlags() }
         pillFps.setOnClickListener {
-            val c = controller ?: return@setOnClickListener
             preferredVideoFps = if (preferredVideoFps == 30 && caps.maxFpsSupported >= 60) 60 else 30
             val activeVid = caps.pickBestVideoSize()
             val actualFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
-            c.videoProfile = c.videoProfile.copy(fps = actualFps, size = activeVid)
+            controller?.videoProfile = controller?.videoProfile?.copy(fps = actualFps, size = activeVid)
+                ?: VideoProfile(size = activeVid, fps = actualFps)
             pillFps.text = "${activeVid.height}p$actualFps"
-            statusText.text = "${caps.facingLabel} Video: ${activeVid.height}p$actualFps • ${c.videoProfile.bitrateMbps}Mbps"
+            val bitrate = controller?.videoProfile?.bitrateMbps ?: if (maxModeEnabled) 300 else 60
+            statusText.text = "${caps.facingLabel} Video: ${activeVid.height}p$actualFps • ${bitrate}Mbps"
         }
 
         val tabHdr = findViewById<TextView>(R.id.tabHdr)
@@ -439,48 +444,42 @@ class MainActivity : Activity(), CameraEvents {
 
     private fun updatePhotoControls() {
         pillFormat.text = photoOutputFormat.name
-        pillFormat.setBackgroundResource(if (photoOutputFormat == PhotoOutputFormat.JPEG) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillFormat.setBackgroundResource(if (photoOutputFormat == PhotoOutputFormat.JPEG) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
         pillFace.text = if (faceDetectionEnabled) "FACE ON" else "FACE OFF"
-        pillFace.setBackgroundResource(if (faceDetectionEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillFace.setBackgroundResource(if (faceDetectionEnabled) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
         controller?.photoOutputFormat = photoOutputFormat
         controller?.faceDetectionEnabled = faceDetectionEnabled
     }
 
     private fun syncPipelineFlags() {
-        val c = controller ?: return
         val activeVid = caps.pickBestVideoSize()
         val actualFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
-        c.videoProfile = VideoProfile(
-            size = activeVid,
-            fps = actualFps,
+        val profile = VideoProfile(size = activeVid, fps = actualFps,
             bitrateMbps = if (maxModeEnabled) 300 else 60,
-            codec = VideoCodecChoice.HEVC,
-            edgeOff = true,
-            noiseReductionOff = false,
-            tonemapCurve = if (logEnabled) LogTonemapCurves.CurveType.LINEAR else LogTonemapCurves.CurveType.STANDARD,
-            applyDitherBeforeEncode = true
-        )
-        c.renderFlags = RenderFlags(
-            applyLogInShader = logEnabled,
-            applyRec709Lut = logEnabled && lut,
-            showZebra = zebra,
-            showPeaking = peaking,
-            applyDither = true
-        )
+            codec = VideoCodecChoice.HEVC, edgeOff = true, noiseReductionOff = false,
+            tonemapCurve = LogTonemapCurves.CurveType.LINEAR, applyDitherBeforeEncode = true)
+        controller?.let { c ->
+            c.videoProfile = profile
+            c.renderFlags = RenderFlags(applyLogInShader = true, applyRec709Lut = lut,
+                showZebra = zebra, showPeaking = peaking, applyDither = true)
+            c.applyPreviewSettings()
+        }
         updatePhotoControls()
         pillMax.text = if (maxModeEnabled) "MAX ON" else "MAX OFF"
-        pillMax.setBackgroundResource(if (maxModeEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
-        pillLog.text = "H-LOG"
-        pillLog.setBackgroundResource(R.drawable.bg_pill_active)
-        pillEdge.setBackgroundResource(R.drawable.bg_pill_active)
-        pillNr.text = "NR ON"
-        pillNr.setBackgroundResource(R.drawable.bg_pill_active)
-        pillPeak.setBackgroundResource(if (peaking) R.drawable.bg_pill_active else R.drawable.bg_pill)
-        pillZebra.setBackgroundResource(if (zebra) R.drawable.bg_pill_active else R.drawable.bg_pill)
-        pillLut.setBackgroundResource(if (lut) R.drawable.bg_pill_active else R.drawable.bg_pill)
-        c.applyPreviewSettings()
+        pillMax.setBackgroundResource(if (maxModeEnabled) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        pillLog.text = "H-LOG LOCK"
+        pillLog.setBackgroundResource(R.drawable.bg_glass_pill)
+        pillEdge.text = "EDGE OFF"
+        pillEdge.setBackgroundResource(R.drawable.bg_glass_pill)
+        pillNr.text = "NR LOCK"
+        pillNr.setBackgroundResource(R.drawable.bg_glass_pill)
+        pillPeak.text = if (peaking) "PEAK ON" else "PEAK OFF"
+        pillZebra.text = if (zebra) "ZEBRA ON" else "ZEBRA OFF"
+        pillLut.text = if (lut) "LUT ON" else "LUT OFF"
+        pillPeak.setBackgroundResource(if (peaking) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        pillZebra.setBackgroundResource(if (zebra) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        pillLut.setBackgroundResource(if (lut) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
     }
-
     override fun onStatus(msg: String) = runOnUiThread { statusText.text = msg }
 
     override fun onMediaSaved(uri: Uri, summary: String) = runOnUiThread {
