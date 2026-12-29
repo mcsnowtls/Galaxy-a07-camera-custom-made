@@ -235,7 +235,8 @@ class MainActivity : Activity(), CameraEvents {
 
         seekIso.isEnabled = caps.supportsManualSensor
         seekExposure.isEnabled = sharedManual.autoExposure
-        val ev = sharedManual.evCompSteps * caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat()!!
+        val evStep = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP) ?: android.util.Rational(1, 3)
+        val ev = sharedManual.evCompSteps * evStep.toFloat()
         lblExposure.text = String.format(java.util.Locale.US, "EXPOSURE %+.1f EV", ev)
         seekExposure.progress = (12 + (ev * 4f).toInt()).coerceIn(0, 24)
         if (!caps.supportsManualSensor) {
@@ -433,10 +434,10 @@ class MainActivity : Activity(), CameraEvents {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (!fromUser || !sharedManual.autoExposure) return
                 val ev = (p - 12) * 0.25f
-                val steps = caps.evToCompensationStep(ev)
+                val steps = caps.evToCompensationStep(ev.toDouble())
                 sharedManual = sharedManual.copy(evCompSteps = steps)
-                val step = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
-                val actualEv = if (step != null) steps * step.toFloat() else ev
+                val step = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP) ?: android.util.Rational(1, 3)
+                val actualEv = steps * step.toFloat()
                 lblExposure.text = String.format(java.util.Locale.US, "EXPOSURE %+.1f EV", actualEv)
                 controller?.apply {
                     manual = sharedManual
