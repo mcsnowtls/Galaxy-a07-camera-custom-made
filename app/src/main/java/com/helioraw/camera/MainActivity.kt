@@ -65,6 +65,8 @@ class MainActivity : Activity(), CameraEvents {
     private lateinit var manualDrawer: LinearLayout
     private lateinit var lblIso: TextView
     private lateinit var seekIso: SeekBar
+    private lateinit var lblExposure: TextView
+    private lateinit var seekExposure: SeekBar
     private lateinit var lblFocus: TextView
     private lateinit var seekFocus: SeekBar
     private lateinit var shutterRing: ExposureProgressRing
@@ -147,6 +149,8 @@ class MainActivity : Activity(), CameraEvents {
         manualDrawer = findViewById(R.id.manualDrawer)
         lblIso = findViewById(R.id.lblIso)
         seekIso = findViewById(R.id.seekIso)
+        lblExposure = findViewById(R.id.lblExposure)
+        seekExposure = findViewById(R.id.seekExposure)
         lblFocus = findViewById(R.id.lblFocus)
         seekFocus = findViewById(R.id.seekFocus)
         shutterRing = findViewById(R.id.shutterRing)
@@ -230,6 +234,10 @@ class MainActivity : Activity(), CameraEvents {
         pillFps.text = "${activeVid.height}p$activeFps"
 
         seekIso.isEnabled = caps.supportsManualSensor
+        seekExposure.isEnabled = sharedManual.autoExposure
+        val ev = sharedManual.evCompSteps * caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat()!!
+        lblExposure.text = String.format(java.util.Locale.US, "EXPOSURE %+.1f EV", ev)
+        seekExposure.progress = (12 + (ev * 4f).toInt()).coerceIn(0, 24)
         if (!caps.supportsManualSensor) {
             lblIso.text = "AE ONLY"
         } else if (sharedManual.autoExposure) {
@@ -421,6 +429,24 @@ class MainActivity : Activity(), CameraEvents {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
+        seekExposure.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (!fromUser || !sharedManual.autoExposure) return
+                val ev = (p - 12) * 0.25f
+                val steps = caps.evToCompensationStep(ev)
+                sharedManual = sharedManual.copy(evCompSteps = steps)
+                val step = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+                val actualEv = if (step != null) steps * step.toFloat() else ev
+                lblExposure.text = String.format(java.util.Locale.US, "EXPOSURE %+.1f EV", actualEv)
+                controller?.apply {
+                    manual = sharedManual
+                    applyPreviewSettings()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
         seekFocus.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                 if (caps.supportsFixedFocus) return
@@ -571,7 +597,9 @@ class MainActivity : Activity(), CameraEvents {
             return@runOnUiThread
         }
         shutterRing.progress = elapsedSec / targetSec
-        statusText.text = "${caps.facingLabel} STACK ${"%.0f".format(elapsedSec)}/${targetSec.toInt()}s • ${frames}f"
+        val remaining = (targetSec - elapsedSec).coerceAtLeast(0f).toInt()
+        val timer = String.format(java.util.Locale.US, "%02d:%02d remaining", remaining / 60, remaining % 60)
+        statusText.text = "${caps.facingLabel} ASTRO • $timer • ${frames} frames"
         if (preview != null) {
             longExpPreview.visibility = View.VISIBLE
             longExpPreview.setImageBitmap(preview)
