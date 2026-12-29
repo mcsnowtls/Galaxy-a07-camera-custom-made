@@ -18,7 +18,7 @@ data class VideoProfile(
     val iFrameIntervalSec: Float = 0.5f,
     val edgeOff: Boolean = true,
     val noiseReductionOff: Boolean = true,
-    val tonemapCurve: LogTonemapCurves.CurveType = LogTonemapCurves.CurveType.HELIO_LOG,
+    val tonemapCurve: LogTonemapCurves.CurveType = LogTonemapCurves.CurveType.STANDARD,
     val useShaderPipeline: Boolean = true,
     val applyDitherBeforeEncode: Boolean = true
 ) {
