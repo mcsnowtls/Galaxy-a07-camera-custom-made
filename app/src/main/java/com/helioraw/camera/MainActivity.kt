@@ -1,0 +1,441 @@
+package com.helioraw.camera
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.os.Bundle
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.helioraw.camera.camera.CameraCapabilities
+import com.helioraw.camera.camera.CameraController
+import com.helioraw.camera.camera.CameraEvents
+import com.helioraw.camera.camera.HardwareDiagnostics
+import com.helioraw.camera.camera.LogTonemapCurves
+import com.helioraw.camera.camera.ManualSettings
+import com.helioraw.camera.gl.RenderFlags
+import com.helioraw.camera.ui.ExposureProgressRing
+import com.helioraw.camera.video.VideoCodecChoice
+import com.helioraw.camera.video.VideoProfile
+
+class MainActivity : Activity(), CameraEvents {
+
+    enum class ShootMode { HDR_PLUS, RAW, VIDEO, LONG_EXP }
+
+    private lateinit var camManager: CameraManager
+    private var controller: CameraController? = null
+    private lateinit var caps: CameraCapabilities
+    private var currentFacing = CameraCharacteristics.LENS_FACING_BACK
+    private var hasFrontCam = false
+    private var currentMode = ShootMode.HDR_PLUS
+    private var lastSavedUri: Uri? = null
+    private var surfaceReady = false
+
+    private var sharedManual = ManualSettings(
+        autoExposure = true,
+        iso = 100,
+        hdrBurstCount = 7,
+        longExpTargetSec = 30,
+        longExpMode = 0
+    )
+    private var preferredVideoFps = 30
+
+    private lateinit var viewfinder: SurfaceView
+    private lateinit var statusText: TextView
+    private lateinit var specBadge: TextView
+    private lateinit var btnSwitchCam: TextView
+    private lateinit var tabRaw: TextView
+    private lateinit var longExpPreview: ImageView
+    private lateinit var longExpBar: LinearLayout
+    private lateinit var manualDrawer: LinearLayout
+    private lateinit var lblIso: TextView
+    private lateinit var seekIso: SeekBar
+    private lateinit var lblFocus: TextView
+    private lateinit var seekFocus: SeekBar
+    private lateinit var shutterRing: ExposureProgressRing
+    private lateinit var shutterCore: View
+    private lateinit var thumbView: ImageView
+
+    private lateinit var pillLog: TextView
+    private lateinit var pillEdge: TextView
+    private lateinit var pillNr: TextView
+    private lateinit var pillPeak: TextView
+    private lateinit var pillZebra: TextView
+    private lateinit var pillLut: TextView
+    private lateinit var pillFps: TextView
+
+    private var peaking = false
+    private var zebra = false
+    private var lut = true
+    private var logEnabled = true
+    private var nrOff = true
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_main)
+        hideSystemBars()
+
+        camManager = getSystemService(CAMERA_SERVICE) as CameraManager
+        hasFrontCam = CameraCapabilities.hasFrontCamera(camManager)
+        caps = CameraCapabilities.probeCamera(camManager, currentFacing)
+
+        bindViews()
+        setupListeners()
+        refreshCameraUiLabels()
+
+        if (!hasPermissions()) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 101)
+        } else {
+            attachSurfaceCallback()
+        }
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    private fun hasPermissions(): Boolean =
+        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == 101 && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            attachSurfaceCallback()
+        } else {
+            statusText.text = "Camera & Audio permissions required"
+        }
+    }
+
+    private fun bindViews() {
+        viewfinder = findViewById(R.id.viewfinder)
+        statusText = findViewById(R.id.statusText)
+        specBadge = findViewById(R.id.specBadge)
+        btnSwitchCam = findViewById(R.id.btnSwitchCam)
+        tabRaw = findViewById(R.id.tabRaw)
+        longExpPreview = findViewById(R.id.longExpPreview)
+        longExpBar = findViewById(R.id.longExpBar)
+        manualDrawer = findViewById(R.id.manualDrawer)
+        lblIso = findViewById(R.id.lblIso)
+        seekIso = findViewById(R.id.seekIso)
+        lblFocus = findViewById(R.id.lblFocus)
+        seekFocus = findViewById(R.id.seekFocus)
+        shutterRing = findViewById(R.id.shutterRing)
+        shutterCore = findViewById(R.id.shutterCore)
+        thumbView = findViewById(R.id.thumbView)
+
+        pillLog = findViewById(R.id.pillLog)
+        pillEdge = findViewById(R.id.pillEdge)
+        pillNr = findViewById(R.id.pillNr)
+        pillPeak = findViewById(R.id.pillPeak)
+        pillZebra = findViewById(R.id.pillZebra)
+        pillLut = findViewById(R.id.pillLut)
+        pillFps = findViewById(R.id.pillFps)
+
+        btnSwitchCam.visibility = if (hasFrontCam) View.VISIBLE else View.GONE
+    }
+
+    private fun attachSurfaceCallback() {
+        viewfinder.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                surfaceReady = true
+                openActiveCamera(holder)
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                controller?.updatePreviewSize(width, height)
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                surfaceReady = false
+                controller?.close()
+                controller = null
+            }
+        })
+    }
+
+    private fun openActiveCamera(holder: SurfaceHolder) {
+        controller?.close()
+        val c = CameraController(this@MainActivity, caps, this@MainActivity, sharedManual)
+        controller = c
+        refreshCameraUiLabels()
+        syncPipelineFlags()
+        c.open(holder.surface, viewfinder.width.coerceAtLeast(1080), viewfinder.height.coerceAtLeast(1920))
+    }
+
+    private fun switchCamera() {
+        if (!hasFrontCam) return
+        currentFacing = if (currentFacing == CameraCharacteristics.LENS_FACING_BACK) {
+            CameraCharacteristics.LENS_FACING_FRONT
+        } else {
+            CameraCharacteristics.LENS_FACING_BACK
+        }
+        caps = CameraCapabilities.probeCamera(camManager, currentFacing)
+        shutterRing.progress = 0f
+        longExpPreview.visibility = View.GONE
+        if (surfaceReady) {
+            openActiveCamera(viewfinder.holder)
+        } else {
+            refreshCameraUiLabels()
+        }
+    }
+
+    private fun refreshCameraUiLabels() {
+        val sizeText = caps.bestStillSize?.let { "${it.width}x${it.height}" } ?: "N/A"
+        val formatTag = if (caps.supportsRaw) caps.cfaName else "YUV"
+        specBadge.text = "${caps.facingLabel} • ${caps.hardwareLevelName} • $formatTag $sizeText"
+
+        btnSwitchCam.text = if (caps.isFrontCamera) "REAR" else "SELFIE"
+        btnSwitchCam.setBackgroundResource(if (caps.isFrontCamera) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        tabRaw.text = if (caps.supportsRaw) "RAW" else "CLEAN"
+
+        val activeVid = caps.pickBestVideoSize()
+        val activeFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
+        pillFps.text = "${activeVid.height}p$activeFps"
+
+        seekIso.isEnabled = caps.supportsManualSensor
+        if (!caps.supportsManualSensor) {
+            lblIso.text = "AE ONLY"
+        } else if (sharedManual.autoExposure) {
+            lblIso.text = "ISO AUTO"
+            seekIso.progress = 0
+        } else {
+            val iso = sharedManual.iso.coerceIn(caps.isoRange.lower, caps.isoRange.upper)
+            lblIso.text = "ISO $iso"
+        }
+
+        seekFocus.isEnabled = !caps.supportsFixedFocus
+        if (caps.supportsFixedFocus) {
+            lblFocus.text = "FIXED FOCUS"
+            seekFocus.progress = 0
+        } else if (!sharedManual.manualFocus) {
+            lblFocus.text = "AF"
+            seekFocus.progress = 0
+        } else {
+            val dist = sharedManual.focusDistance.coerceIn(0f, caps.minFocusDistance)
+            lblFocus.text = if (dist == 0f) "MF INF" else "MF ${"%.1f".format(dist)}D"
+        }
+        updateModeStatusText()
+    }
+
+    private fun updateModeStatusText() {
+        val fmt = if (caps.supportsRaw) "RAW DNG" else "YUV PNG"
+        val stackName = if (sharedManual.longExpMode == 0) "MEAN" else "TRAILS"
+        statusText.text = when (currentMode) {
+            ShootMode.HDR_PLUS -> "${caps.facingLabel} HDR+ (${sharedManual.hdrBurstCount}f ${if (caps.supportsRaw) "RAW" else "YUV"} NEON)"
+            ShootMode.RAW -> "${caps.facingLabel} ${caps.bestStillSize?.let { String.format("%.1fMP", (it.width.toLong() * it.height.toLong()) / 1e6) } ?: ""} $fmt"
+            ShootMode.VIDEO -> "${caps.facingLabel} ${pillFps.text} Unsharpened ${if (logEnabled) "H-LOG" else "REC.709"}"
+            ShootMode.LONG_EXP -> "${caps.facingLabel} ${sharedManual.longExpTargetSec}s $stackName ($fmt) • Tripod"
+        }
+    }
+
+    private fun setupListeners() {
+        btnSwitchCam.setOnClickListener { switchCamera() }
+
+        findViewById<TextView>(R.id.btnInfo).setOnClickListener {
+            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Hardware HAL Diagnostics")
+                .setMessage(HardwareDiagnostics.buildReport(caps))
+                .setPositiveButton("Close", null)
+                .show()
+        }
+
+        findViewById<TextView>(R.id.btnManual).setOnClickListener {
+            manualDrawer.visibility = if (manualDrawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+
+        pillLog.setOnClickListener { logEnabled = !logEnabled; syncPipelineFlags(); updateModeStatusText() }
+        pillNr.setOnClickListener { nrOff = !nrOff; syncPipelineFlags() }
+        pillPeak.setOnClickListener { peaking = !peaking; syncPipelineFlags() }
+        pillZebra.setOnClickListener { zebra = !zebra; syncPipelineFlags() }
+        pillLut.setOnClickListener { lut = !lut; syncPipelineFlags() }
+        pillFps.setOnClickListener {
+            val c = controller ?: return@setOnClickListener
+            preferredVideoFps = if (preferredVideoFps == 30 && caps.maxFpsSupported >= 60) 60 else 30
+            val activeVid = caps.pickBestVideoSize()
+            val actualFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
+            c.videoProfile = c.videoProfile.copy(fps = actualFps, size = activeVid)
+            pillFps.text = "${activeVid.height}p$actualFps"
+            statusText.text = "${caps.facingLabel} Video: ${activeVid.height}p$actualFps • ${c.videoProfile.bitrateMbps}Mbps"
+        }
+
+        val tabHdr = findViewById<TextView>(R.id.tabHdr)
+        val tabVideo = findViewById<TextView>(R.id.tabVideo)
+        val tabLong = findViewById<TextView>(R.id.tabLong)
+
+        fun selectMode(m: ShootMode) {
+            currentMode = m
+            listOf(tabHdr to ShootMode.HDR_PLUS, tabRaw to ShootMode.RAW, tabVideo to ShootMode.VIDEO, tabLong to ShootMode.LONG_EXP)
+                .forEach { (tv, mode) ->
+                    tv.setTextColor(if (mode == m) 0xFFFFD166.toInt() else 0xAAFFFFFF.toInt())
+                }
+            longExpBar.visibility = if (m == ShootMode.LONG_EXP) View.VISIBLE else View.GONE
+            shutterCore.setBackgroundResource(if (m == ShootMode.VIDEO) R.drawable.bg_shutter_video else R.drawable.bg_shutter_photo)
+            updateModeStatusText()
+        }
+        tabHdr.setOnClickListener { selectMode(ShootMode.HDR_PLUS) }
+        tabRaw.setOnClickListener { selectMode(ShootMode.RAW) }
+        tabVideo.setOnClickListener { selectMode(ShootMode.VIDEO) }
+        tabLong.setOnClickListener { selectMode(ShootMode.LONG_EXP) }
+
+        val chip30 = findViewById<TextView>(R.id.chip30s)
+        val chip60 = findViewById<TextView>(R.id.chip60s)
+        val chip90 = findViewById<TextView>(R.id.chip90s)
+        val chipMode = findViewById<TextView>(R.id.chipStackMode)
+
+        fun selectDur(sec: Int) {
+            sharedManual = sharedManual.copy(longExpTargetSec = sec)
+            controller?.manual = sharedManual
+            chip30.setBackgroundResource(if (sec == 30) R.drawable.bg_pill_active else R.drawable.bg_pill)
+            chip60.setBackgroundResource(if (sec == 60) R.drawable.bg_pill_active else R.drawable.bg_pill)
+            chip90.setBackgroundResource(if (sec == 90) R.drawable.bg_pill_active else R.drawable.bg_pill)
+            updateModeStatusText()
+        }
+        chip30.setOnClickListener { selectDur(30) }
+        chip60.setOnClickListener { selectDur(60) }
+        chip90.setOnClickListener { selectDur(90) }
+        chipMode.setOnClickListener {
+            val next = if (sharedManual.longExpMode == 0) 1 else 0
+            sharedManual = sharedManual.copy(longExpMode = next)
+            controller?.manual = sharedManual
+            chipMode.text = if (next == 0) "MEAN" else "TRAILS"
+            updateModeStatusText()
+        }
+
+        seekIso.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (!caps.supportsManualSensor) return
+                if (p == 0) {
+                    sharedManual = sharedManual.copy(autoExposure = true)
+                    lblIso.text = "ISO AUTO"
+                } else {
+                    val iso = caps.isoRange.lower + ((caps.isoRange.upper - caps.isoRange.lower) * (p / 100f)).toInt()
+                    sharedManual = sharedManual.copy(autoExposure = false, iso = iso)
+                    lblIso.text = "ISO $iso"
+                }
+                controller?.apply {
+                    manual = sharedManual
+                    applyPreviewSettings()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        seekFocus.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (caps.supportsFixedFocus) return
+                if (p == 0) {
+                    sharedManual = sharedManual.copy(manualFocus = false)
+                    lblFocus.text = "AF"
+                } else {
+                    val dist = caps.minFocusDistance * ((p - 1) / 99f)
+                    sharedManual = sharedManual.copy(manualFocus = true, focusDistance = dist)
+                    lblFocus.text = if (dist == 0f) "MF INF" else "MF ${"%.1f".format(dist)}D"
+                }
+                controller?.apply {
+                    manual = sharedManual
+                    applyPreviewSettings()
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        findViewById<View>(R.id.shutterBtn).setOnClickListener {
+            val c = controller ?: return@setOnClickListener
+            c.manual = sharedManual
+            when (currentMode) {
+                ShootMode.HDR_PLUS -> c.captureHdrPlusBurst()
+                ShootMode.RAW -> c.captureSingleRaw()
+                ShootMode.VIDEO -> {
+                    val rec = c.toggleVideoRecording()
+                    shutterRing.progress = if (rec) 1f else 0f
+                }
+                ShootMode.LONG_EXP -> c.toggleLongExposure()
+            }
+        }
+
+        thumbView.setOnClickListener {
+            val uri = lastSavedUri ?: return@setOnClickListener
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, contentResolver.getType(uri) ?: "image/*"))
+        }
+    }
+
+    private fun syncPipelineFlags() {
+        val c = controller ?: return
+        val activeVid = caps.pickBestVideoSize()
+        val actualFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
+        c.videoProfile = VideoProfile(
+            size = activeVid,
+            fps = actualFps,
+            bitrateMbps = 80,
+            codec = VideoCodecChoice.HEVC,
+            edgeOff = true,
+            noiseReductionOff = nrOff,
+            tonemapCurve = if (logEnabled) LogTonemapCurves.CurveType.LINEAR else LogTonemapCurves.CurveType.STANDARD,
+            applyDitherBeforeEncode = true
+        )
+        c.renderFlags = RenderFlags(
+            applyLogInShader = logEnabled,
+            applyRec709Lut = logEnabled && lut,
+            showZebra = zebra,
+            showPeaking = peaking,
+            applyDither = true
+        )
+        pillLog.setBackgroundResource(if (logEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillEdge.setBackgroundResource(R.drawable.bg_pill_active)
+        pillNr.setBackgroundResource(if (nrOff) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillPeak.setBackgroundResource(if (peaking) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillZebra.setBackgroundResource(if (zebra) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillLut.setBackgroundResource(if (lut) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        c.applyPreviewSettings()
+    }
+
+    override fun onStatus(msg: String) = runOnUiThread { statusText.text = msg }
+
+    override fun onMediaSaved(uri: Uri, summary: String) = runOnUiThread {
+        lastSavedUri = uri
+        statusText.text = summary
+        if (contentResolver.getType(uri)?.startsWith("image") == true) {
+            thumbView.setImageURI(uri)
+        }
+    }
+
+    override fun onLongExpProgress(elapsedSec: Float, targetSec: Float, frames: Int, preview: Bitmap?) = runOnUiThread {
+        if (frames == 0 && elapsedSec == 0f) {
+            shutterRing.progress = 0f
+            longExpPreview.visibility = View.GONE
+            return@runOnUiThread
+        }
+        shutterRing.progress = elapsedSec / targetSec
+        statusText.text = "${caps.facingLabel} STACK ${"%.0f".format(elapsedSec)}/${targetSec.toInt()}s • ${frames}f"
+        if (preview != null) {
+            longExpPreview.visibility = View.VISIBLE
+            longExpPreview.setImageBitmap(preview)
+        }
+    }
+
+    override fun onError(err: String) = runOnUiThread { statusText.text = "ERR: $err" }
+
+    override fun onDestroy() {
+        controller?.close()
+        super.onDestroy()
+    }
+}
