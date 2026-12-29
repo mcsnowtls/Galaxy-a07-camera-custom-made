@@ -82,7 +82,8 @@ class MainActivity : Activity(), CameraEvents {
     private var zebra = false
     private var lut = true
     private var logEnabled = true
-    private var nrOff = true
+    private var nrOff = false
+    private var maxModeEnabled = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -260,8 +261,9 @@ class MainActivity : Activity(), CameraEvents {
             manualDrawer.visibility = if (manualDrawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
 
-        pillLog.setOnClickListener { logEnabled = !logEnabled; syncPipelineFlags(); updateModeStatusText() }
-        pillNr.setOnClickListener { nrOff = !nrOff; syncPipelineFlags() }
+        // Max Mode keeps H-LOG and temporal/spatial noise reduction enabled for video.
+        pillLog.isClickable = false
+        pillNr.isClickable = false
         pillPeak.setOnClickListener { peaking = !peaking; syncPipelineFlags() }
         pillZebra.setOnClickListener { zebra = !zebra; syncPipelineFlags() }
         pillLut.setOnClickListener { lut = !lut; syncPipelineFlags() }
@@ -297,6 +299,7 @@ class MainActivity : Activity(), CameraEvents {
         val chip30 = findViewById<TextView>(R.id.chip30s)
         val chip60 = findViewById<TextView>(R.id.chip60s)
         val chip90 = findViewById<TextView>(R.id.chip90s)
+        val chip240 = findViewById<TextView>(R.id.chip240s)
         val chipMode = findViewById<TextView>(R.id.chipStackMode)
 
         fun selectDur(sec: Int) {
@@ -305,11 +308,13 @@ class MainActivity : Activity(), CameraEvents {
             chip30.setBackgroundResource(if (sec == 30) R.drawable.bg_pill_active else R.drawable.bg_pill)
             chip60.setBackgroundResource(if (sec == 60) R.drawable.bg_pill_active else R.drawable.bg_pill)
             chip90.setBackgroundResource(if (sec == 90) R.drawable.bg_pill_active else R.drawable.bg_pill)
+            chip240.setBackgroundResource(if (sec == 240) R.drawable.bg_pill_active else R.drawable.bg_pill)
             updateModeStatusText()
         }
         chip30.setOnClickListener { selectDur(30) }
         chip60.setOnClickListener { selectDur(60) }
         chip90.setOnClickListener { selectDur(90) }
+        chip240.setOnClickListener { selectDur(240) }
         chipMode.setOnClickListener {
             val next = if (sharedManual.longExpMode == 0) 1 else 0
             sharedManual = sharedManual.copy(longExpMode = next)
@@ -385,10 +390,10 @@ class MainActivity : Activity(), CameraEvents {
         c.videoProfile = VideoProfile(
             size = activeVid,
             fps = actualFps,
-            bitrateMbps = 80,
+            bitrateMbps = if (maxModeEnabled) 300 else 60,
             codec = VideoCodecChoice.HEVC,
             edgeOff = true,
-            noiseReductionOff = nrOff,
+            noiseReductionOff = false,
             tonemapCurve = if (logEnabled) LogTonemapCurves.CurveType.LINEAR else LogTonemapCurves.CurveType.STANDARD,
             applyDitherBeforeEncode = true
         )
@@ -399,9 +404,11 @@ class MainActivity : Activity(), CameraEvents {
             showPeaking = peaking,
             applyDither = true
         )
-        pillLog.setBackgroundResource(if (logEnabled) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillLog.text = "H-LOG"
+        pillLog.setBackgroundResource(R.drawable.bg_pill_active)
         pillEdge.setBackgroundResource(R.drawable.bg_pill_active)
-        pillNr.setBackgroundResource(if (nrOff) R.drawable.bg_pill_active else R.drawable.bg_pill)
+        pillNr.text = "NR ON"
+        pillNr.setBackgroundResource(R.drawable.bg_pill_active)
         pillPeak.setBackgroundResource(if (peaking) R.drawable.bg_pill_active else R.drawable.bg_pill)
         pillZebra.setBackgroundResource(if (zebra) R.drawable.bg_pill_active else R.drawable.bg_pill)
         pillLut.setBackgroundResource(if (lut) R.drawable.bg_pill_active else R.drawable.bg_pill)
