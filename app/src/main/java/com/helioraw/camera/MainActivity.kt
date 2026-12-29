@@ -35,7 +35,7 @@ import com.helioraw.camera.video.VideoProfile
 
 class MainActivity : Activity(), CameraEvents {
 
-    enum class ShootMode { HDR_PLUS, RAW, VIDEO, LONG_EXP }
+    enum class ShootMode { HDR_PLUS, NIGHT, RAW, VIDEO, LONG_EXP }
 
     private lateinit var camManager: CameraManager
     private var controller: CameraController? = null
@@ -268,6 +268,7 @@ class MainActivity : Activity(), CameraEvents {
         val stackName = if (sharedManual.longExpMode == 0) "MEAN" else "TRAILS"
         statusText.text = when (currentMode) {
             ShootMode.HDR_PLUS -> "${caps.facingLabel} HDR+ (${sharedManual.hdrBurstCount}f ${if (caps.supportsRaw) "RAW" else "YUV"} NEON)"
+            ShootMode.NIGHT -> "${caps.facingLabel} NIGHT • Pixel-inspired RAW/YUV multi-frame fusion"
             ShootMode.RAW -> "${caps.facingLabel} ${caps.bestStillSize?.let { String.format("%.1fMP", (it.width.toLong() * it.height.toLong()) / 1e6) } ?: ""} $fmt"
             ShootMode.VIDEO -> "${caps.facingLabel} ${pillFps.text} Unsharpened ${if (logEnabled) "H-LOG" else "NATURAL"}"
             ShootMode.LONG_EXP -> "${caps.facingLabel} ${sharedManual.longExpTargetSec}s $stackName ($fmt) • Tripod"
@@ -340,11 +341,12 @@ class MainActivity : Activity(), CameraEvents {
 
         val tabHdr = findViewById<TextView>(R.id.tabHdr)
         val tabVideo = findViewById<TextView>(R.id.tabVideo)
+        val tabNight = findViewById<TextView>(R.id.tabNight)
         val tabLong = findViewById<TextView>(R.id.tabLong)
 
         fun selectMode(m: ShootMode) {
             currentMode = m
-            listOf(tabHdr to ShootMode.HDR_PLUS, tabRaw to ShootMode.RAW, tabVideo to ShootMode.VIDEO, tabLong to ShootMode.LONG_EXP)
+            listOf(tabHdr to ShootMode.HDR_PLUS, tabNight to ShootMode.NIGHT, tabRaw to ShootMode.RAW, tabVideo to ShootMode.VIDEO, tabLong to ShootMode.LONG_EXP)
                 .forEach { (tv, mode) ->
                     val selected = mode == m
                     tv.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xB8D0E2FF.toInt())
@@ -356,6 +358,7 @@ class MainActivity : Activity(), CameraEvents {
             updateModeStatusText()
         }
         tabHdr.setOnClickListener { selectMode(ShootMode.HDR_PLUS) }
+        tabNight.setOnClickListener { selectMode(ShootMode.NIGHT) }
         tabRaw.setOnClickListener { selectMode(ShootMode.RAW) }
         tabVideo.setOnClickListener { selectMode(ShootMode.VIDEO) }
         tabLong.setOnClickListener { selectMode(ShootMode.LONG_EXP) }
@@ -473,6 +476,7 @@ class MainActivity : Activity(), CameraEvents {
             c.manual = sharedManual
             when (currentMode) {
                 ShootMode.HDR_PLUS -> { c.photoOutputFormat = photoOutputFormat; c.faceDetectionEnabled = faceDetectionEnabled; c.captureHdrPlusBurst() }
+                ShootMode.NIGHT -> { c.photoOutputFormat = photoOutputFormat; c.faceDetectionEnabled = faceDetectionEnabled; c.captureNightMode() }
                 ShootMode.RAW -> { c.photoOutputFormat = photoOutputFormat; c.faceDetectionEnabled = faceDetectionEnabled; c.capturePhoto() }
                 ShootMode.VIDEO -> {
                     val rec = c.toggleVideoRecording()
@@ -605,6 +609,17 @@ class MainActivity : Activity(), CameraEvents {
             longExpPreview.visibility = View.VISIBLE
             longExpPreview.setImageBitmap(preview)
         }
+    }
+
+    override fun onNightProgress(elapsedSec: Float, targetSec: Float, frames: Int) = runOnUiThread {
+        if (frames <= 0 && elapsedSec <= 0f) {
+            shutterRing.progress = 0f
+            return@runOnUiThread
+        }
+        val remaining = (targetSec - elapsedSec).coerceAtLeast(0f).toInt()
+        val timer = String.format(java.util.Locale.US, "%02d:%02d", remaining / 60, remaining % 60)
+        shutterRing.progress = (elapsedSec / targetSec).coerceIn(0f, 1f)
+        statusText.text = "NIGHT • $timer remaining • $frames frames • denoising"
     }
 
     override fun onError(err: String) = runOnUiThread { statusText.text = "ERR: $err" }
