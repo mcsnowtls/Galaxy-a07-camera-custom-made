@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:keepScreenOn="true">
+
+    <SurfaceView
+        android:id="@+id/viewfinder"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <ImageView
+        android:id="@+id/longExpPreview"
+        android:layout_width="120dp"
+        android:layout_height="90dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="96dp"
+        android:layout_marginEnd="14dp"
+        android:background="#99000000"
+        android:padding="2dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="14dp"
+        android:background="#66000000">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/specBadge"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="LEVEL_3 • GRBG"
+                android:textColor="#FFD166"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+
+            <TextView
+                android:id="@+id/btnSwitchCam"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="SELFIE"
+                android:textColor="#FFD166"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/bg_pill"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:layout_marginEnd="6dp" />
+
+            <TextView
+                android:id="@+id/btnInfo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="HAL"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/bg_pill"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:layout_marginEnd="6dp" />
+
+            <TextView
+                android:id="@+id/btnManual"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="M"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:background="@drawable/bg_pill"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="6dp">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView android:id="@+id/pillLog" style="@style/HudPill" android:text="LOG" />
+                <TextView android:id="@+id/pillEdge" style="@style/HudPill" android:text="SHARP OFF" />
+                <TextView android:id="@+id/pillNr" style="@style/HudPill" android:text="NR OFF" />
+                <TextView android:id="@+id/pillFps" style="@style/HudPill" android:text="1080p30" />
+                <TextView android:id="@+id/pillLut" style="@style/HudPill" android:text="LUT" />
+                <TextView android:id="@+id/pillPeak" style="@style/HudPill" android:text="PEAK" />
+                <TextView android:id="@+id/pillZebra" style="@style/HudPill" android:text="ZEBRA" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:paddingBottom="22dp"
+        android:paddingTop="8dp"
+        android:background="#88000000">
+
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="HelioRaw Initializing..."
+            android:textColor="#E0E0E0"
+            android:textSize="11sp"
+            android:fontFamily="monospace"
+            android:layout_marginBottom="8dp" />
+
+        <LinearLayout
+            android:id="@+id/manualDrawer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="8dp"
+            android:visibility="gone">
+
+            <TextView android:id="@+id/lblIso" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ISO AUTO" android:textColor="#FFD166" android:textSize="11sp" android:fontFamily="monospace" />
+            <SeekBar android:id="@+id/seekIso" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" />
+
+            <TextView android:id="@+id/lblFocus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="AF" android:textColor="#FFD166" android:textSize="11sp" android:fontFamily="monospace" android:layout_marginTop="4dp" />
+            <SeekBar android:id="@+id/seekFocus" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" android:progress="0" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/longExpBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp"
+            android:visibility="gone">
+
+            <TextView android:id="@+id/chip30s" style="@style/HudPill" android:background="@drawable/bg_pill_active" android:text="30s" />
+            <TextView android:id="@+id/chip60s" style="@style/HudPill" android:text="1:00" />
+            <TextView android:id="@+id/chip90s" style="@style/HudPill" android:text="1:30" />
+            <TextView android:id="@+id/chipStackMode" style="@style/HudPill" android:text="MEAN" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:layout_marginBottom="14dp">
+
+            <TextView android:id="@+id/tabHdr" style="@style/ModeTab" android:text="HDR+" android:textColor="#FFD166" />
+            <TextView android:id="@+id/tabRaw" style="@style/ModeTab" android:text="RAW" />
+            <TextView android:id="@+id/tabVideo" style="@style/ModeTab" android:text="VIDEO" />
+            <TextView android:id="@+id/tabLong" style="@style/ModeTab" android:text="LONG EXP" />
+        </LinearLayout>
+
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="84dp"
+            android:paddingHorizontal="28dp">
+
+            <ImageView
+                android:id="@+id/thumbView"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_alignParentStart="true"
+                android:layout_centerVertical="true"
+                android:background="#33FFFFFF"
+                android:scaleType="centerCrop" />
+
+            <FrameLayout
+                android:id="@+id/shutterBtn"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:layout_centerInParent="true">
+
+                <com.helioraw.camera.ui.ExposureProgressRing
+                    android:id="@+id/shutterRing"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <View
+                    android:id="@+id/shutterCore"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_shutter_photo" />
+            </FrameLayout>
+        </RelativeLayout>
+    </LinearLayout>
+</FrameLayout>
