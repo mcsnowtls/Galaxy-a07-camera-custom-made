@@ -127,7 +127,8 @@ class CameraController(
         val engine = GlVideoEngine(
             cameraWidth = vidSize.width,
             cameraHeight = vidSize.height,
-            mirrorPreview = caps.isFrontCamera
+            mirrorPreview = caps.isFrontCamera,
+            previewRotationDegrees = caps.sensorOrientation
         )
         engine.flags = renderFlags
         engine.init(previewSurface, pW, pH)
@@ -317,7 +318,7 @@ class CameraController(
                 addTarget(surf)
                 configureUnprocessedBase(
                     this,
-                    forVideo = isRecording.get() || videoProfile.tonemapCurve != LogTonemapCurves.CurveType.STANDARD
+                    forVideo = true
                 )
                 if (isRecording.get()) {
                     set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, caps.pickBestFpsRange(videoProfile.fps))
