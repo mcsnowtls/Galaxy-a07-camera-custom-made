@@ -42,6 +42,8 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+enum class PhotoOutputFormat { JPEG, PNG, RAW }
+
 data class ManualSettings(
     val autoExposure: Boolean = true,
     val iso: Int = 100,
@@ -95,6 +97,8 @@ class CameraController(
     private var videoUri: Uri? = null
 
     @Volatile var manual = initialManual
+    @Volatile var photoOutputFormat = PhotoOutputFormat.JPEG
+    @Volatile var faceDetectionEnabled = false
     @Volatile var videoProfile = VideoProfile()
     @Volatile var renderFlags = RenderFlags()
         set(value) {
@@ -246,7 +250,15 @@ class CameraController(
         if (caps.supportsEffectOff) {
             b.set(CaptureRequest.CONTROL_EFFECT_MODE, CameraMetadata.CONTROL_EFFECT_MODE_OFF)
         }
-        if (caps.supportsFaceDetectOff) {
+        val faceModes = caps.availableFaceDetectModes
+        if (faceDetectionEnabled) {
+            val faceMode = when {
+                CameraMetadata.STATISTICS_FACE_DETECT_MODE_FULL in faceModes -> CameraMetadata.STATISTICS_FACE_DETECT_MODE_FULL
+                CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE in faceModes -> CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE
+                else -> CameraMetadata.STATISTICS_FACE_DETECT_MODE_OFF
+            }
+            b.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, faceMode)
+        } else if (caps.supportsFaceDetectOff) {
             b.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE, CameraMetadata.STATISTICS_FACE_DETECT_MODE_OFF)
         }
         b.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
@@ -383,6 +395,11 @@ class CameraController(
             pixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
         }
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    fun capturePhoto() {
+        if (photoOutputFormat == PhotoOutputFormat.RAW) captureSingleRaw()
+        else captureHdrPlusBurst()
     }
 
     fun captureSingleRaw() {
@@ -643,24 +660,20 @@ class CameraController(
                 frames.clear()
 
                 val prefix = if (caps.isFrontCamera) "HR_SF_HDRP" else "HR_HDRP"
-                val dngUri = DngWriter.writeMergedBayerBuffer(
-                    context, caps.characteristics, refMeta, rawSize, outRaw, orient,
-                    "HelioRaw ${caps.facingLabel} HDR+ Merged (${stats[1]} frames, ref=${stats[0]})",
-                    prefix
-                )
-
                 val bmp = rgbBufferToBitmap(outRgb, w, h)
-                val jpgUri = MediaSaver.saveJpegBitmap(context, bmp, prefix, 97, orient)
+                val uri = when (photoOutputFormat) {
+                    PhotoOutputFormat.RAW -> DngWriter.writeMergedBayerBuffer(
+                        context, caps.characteristics, refMeta, rawSize, outRaw, orient,
+                        "HelioRaw ${caps.facingLabel} HDR+ Merged (${stats[1]} frames, ref=${stats[0]})",
+                        prefix
+                    )
+                    PhotoOutputFormat.PNG -> MediaSaver.savePngBitmap(context, bmp, prefix, orient)
+                    PhotoOutputFormat.JPEG -> MediaSaver.saveJpegBitmap(context, bmp, prefix, 100, orient)
+                }
                 bmp.recycle()
-
                 withContext(Dispatchers.Main) {
-                    val uri = jpgUri ?: dngUri
-                    if (uri != null) {
-                        events.onMediaSaved(
-                            uri,
-                            "${caps.facingLabel} HDR+ ${stats[1]}f RAW • disp ${"%.1f".format(stats[2] / 100f)}px"
-                        )
-                    } else events.onError("HDR+ save failed")
+                    if (uri != null) events.onMediaSaved(uri, "${caps.facingLabel} HDR+ ${stats[1]}f ${photoOutputFormat.name} • disp ${"%.1f".format(stats[2] / 100f)}px")
+                    else events.onError("HDR+ save failed")
                 }
             } catch (_: CancellationException) {
             } catch (t: Throwable) {
@@ -752,16 +765,15 @@ class CameraController(
 
                 val bmp = rgbBufferToBitmap(outRgb, w, h)
                 val prefix = if (caps.isFrontCamera) "HR_SF_HDRP" else "HR_HDRP"
-                val jpgUri = MediaSaver.saveJpegBitmap(context, bmp, prefix, 97, exifOrientation())
+                val uri = when (photoOutputFormat) {
+                    PhotoOutputFormat.RAW -> null
+                    PhotoOutputFormat.PNG -> MediaSaver.savePngBitmap(context, bmp, prefix, exifOrientation())
+                    PhotoOutputFormat.JPEG -> MediaSaver.saveJpegBitmap(context, bmp, prefix, 100, exifOrientation())
+                }
                 bmp.recycle()
-
                 withContext(Dispatchers.Main) {
-                    if (jpgUri != null) {
-                        events.onMediaSaved(
-                            jpgUri,
-                            "${caps.facingLabel} HDR+ ${stats[1]}f YUV • disp ${"%.1f".format(stats[2] / 100f)}px"
-                        )
-                    } else events.onError("HDR+ YUV save failed")
+                    if (uri != null) events.onMediaSaved(uri, "${caps.facingLabel} HDR+ ${stats[1]}f YUV ${photoOutputFormat.name}")
+                    else events.onError("RAW output requires a camera with RAW sensor support")
                 }
             } catch (_: CancellationException) {
             } catch (t: Throwable) {
