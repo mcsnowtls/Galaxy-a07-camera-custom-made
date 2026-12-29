@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.HelioRaw" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowBackground">#05070B</item>
+        <item name="android:colorAccent">#78D7FF</item>
+        <item name="android:navigationBarDividerColor">#000000</item>
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
     </style>
@@ -12,10 +14,13 @@
         <item name="android:layout_marginEnd">6dp</item>
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:paddingVertical">5dp</item>
-        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColor">#F4F8FF</item>
         <item name="android:textSize">10sp</item>
         <item name="android:fontFamily">monospace</item>
-        <item name="android:background">@drawable/bg_pill</item>
+        <item name="android:background">@drawable/bg_glass_pill</item>
+        <item name="android:elevation">2dp</item>
+        <item name="android:letterSpacing">0.025</item>
+        <item name="android:fontFamily">sans</item>
     </style>
 
     <style name="ModeTab">
