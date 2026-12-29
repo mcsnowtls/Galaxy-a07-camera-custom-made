@@ -23,13 +23,15 @@ data class RenderFlags(
     val applyRec709Lut: Boolean = false,
     val showZebra: Boolean = false,
     val showPeaking: Boolean = false,
+    val showGrid: Boolean = false,
     val applyDither: Boolean = true
 )
 
 class GlVideoEngine(
     private val cameraWidth: Int,
     private val cameraHeight: Int,
-    @Volatile var mirrorPreview: Boolean = false
+    @Volatile var mirrorPreview: Boolean = false,
+    private val previewRotationDegrees: Int = 0
 ) : SurfaceTexture.OnFrameAvailableListener {
 
     private val glThread = HandlerThread("HelioRaw-GLES").apply { start() }
@@ -71,6 +73,11 @@ class GlVideoEngine(
     private var uShowPeaking = 0
     private var uApplyDither = 0
     private var uTimeSeed = 0
+    private var uPreviewRotation = 0
+    private var uSourceAspect = 0
+    private var uTargetAspect = 0
+    private var uViewportSize = 0
+    private var uShowGrid = 0
 
     private var quadVerts: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
         .order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
@@ -167,13 +174,20 @@ class GlVideoEngine(
         GLES32.glUniform1i(uCameraTex, 0)
         GLES32.glUniformMatrix4fv(uTexMatrix, 1, false, texMatrix, 0)
         GLES32.glUniform1i(uMirrorPreviewX, if (isPreview && mirrorPreview) 1 else 0)
+        GLES32.glUniform1f(uPreviewRotation, if (isPreview) previewRotationDegrees.toFloat() else 0f)
+        val rawAspect = cameraWidth.toFloat() / cameraHeight.toFloat()
+        val sourceAspect = if (isPreview && previewRotationDegrees % 180 != 0) 1f / rawAspect else rawAspect
+        GLES32.glUniform1f(uSourceAspect, sourceAspect)
+        GLES32.glUniform1f(uTargetAspect, w.toFloat() / h.toFloat())
+        GLES32.glUniform2f(uViewportSize, w.toFloat(), h.toFloat())
+        GLES32.glUniform1i(uShowGrid, if (isPreview && f.showGrid) 1 else 0)
         GLES32.glUniform2f(uTexelSize, 1f / cameraWidth.toFloat(), 1f / cameraHeight.toFloat())
         GLES32.glUniform1i(uIsPreviewPass, if (isPreview) 1 else 0)
         GLES32.glUniform1i(uApplyLogInShader, if (f.applyLogInShader) 1 else 0)
         GLES32.glUniform1i(uApplyRec709Lut, if (f.applyRec709Lut) 1 else 0)
         GLES32.glUniform1i(uShowZebra, if (f.showZebra) 1 else 0)
         GLES32.glUniform1i(uShowPeaking, if (f.showPeaking) 1 else 0)
-        GLES32.glUniform1i(uApplyDither, if (f.applyDither) 1 else 0)
+        GLES32.glUniform1i(uApplyDither, if (!isPreview && f.applyDither) 1 else 0)
         GLES32.glUniform1f(uTimeSeed, ((tsNs / 1_000_000L) % 10_000L).toFloat() * 0.01f)
 
         GLES32.glEnableVertexAttribArray(0)
@@ -233,6 +247,11 @@ class GlVideoEngine(
         uShowPeaking = GLES32.glGetUniformLocation(program, "uShowPeaking")
         uApplyDither = GLES32.glGetUniformLocation(program, "uApplyDither")
         uTimeSeed = GLES32.glGetUniformLocation(program, "uTimeSeed")
+        uPreviewRotation = GLES32.glGetUniformLocation(program, "uPreviewRotation")
+        uSourceAspect = GLES32.glGetUniformLocation(program, "uSourceAspect")
+        uTargetAspect = GLES32.glGetUniformLocation(program, "uTargetAspect")
+        uViewportSize = GLES32.glGetUniformLocation(program, "uViewportSize")
+        uShowGrid = GLES32.glGetUniformLocation(program, "uShowGrid")
     }
 
     private fun compile(type: Int, src: String): Int {
