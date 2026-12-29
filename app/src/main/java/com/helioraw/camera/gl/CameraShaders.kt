@@ -39,6 +39,11 @@ object CameraShaders {
         uniform int uShowPeaking;        // 1 = Sobel focus peaking on preview only
         uniform int uApplyDither;        // 1 = +/- 0.5 LSB TPDF dither before encode
         uniform float uTimeSeed;
+        uniform float uPreviewRotation;
+        uniform float uSourceAspect;
+        uniform float uTargetAspect;
+        uniform vec2 uViewportSize;
+        uniform int uShowGrid;
 
         float luma(vec3 c) {
             return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -64,7 +69,22 @@ object CameraShaders {
         }
 
         void main() {
-            vec3 col = texture(uCameraTex, vTexCoord).rgb;
+            vec2 uv = vTexCoord;
+            if (uIsPreviewPass == 1 && abs(uPreviewRotation) > 1.0) {
+                float angle = radians(uPreviewRotation);
+                vec2 p = uv - vec2(0.5);
+                float cs = cos(angle);
+                float sn = sin(angle);
+                uv = mat2(cs, -sn, sn, cs) * p + vec2(0.5);
+            }
+            float sourceAspect = max(uSourceAspect, 0.001);
+            float targetAspect = max(uTargetAspect, 0.001);
+            if (sourceAspect > targetAspect) {
+                uv.x = (uv.x - 0.5) * (targetAspect / sourceAspect) + 0.5;
+            } else {
+                uv.y = (uv.y - 0.5) * (sourceAspect / targetAspect) + 0.5;
+            }
+            vec3 col = texture(uCameraTex, uv).rgb;
 
             if (uApplyLogInShader == 1) {
                 col = applyHelioLog(max(col, vec3(0.0)));
@@ -104,6 +124,12 @@ object CameraShaders {
                 }
             }
 
+            if (uShowGrid == 1) {
+                float gx = min(abs(gl_FragCoord.x - uViewportSize.x / 3.0), abs(gl_FragCoord.x - 2.0 * uViewportSize.x / 3.0));
+                float gy = min(abs(gl_FragCoord.y - uViewportSize.y / 3.0), abs(gl_FragCoord.y - 2.0 * uViewportSize.y / 3.0));
+                float gridLine = max(1.0 - smoothstep(0.7, 1.6, gx), 1.0 - smoothstep(0.7, 1.6, gy));
+                disp = mix(disp, vec3(0.94, 0.97, 1.0), gridLine * 0.42);
+            }
             fragColor = vec4(disp, 1.0);
         }
     """.trimIndent()
