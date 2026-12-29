@@ -199,6 +199,7 @@ class MainActivity : Activity(), CameraEvents {
         controller = c
         c.faceDetectionEnabled = faceDetectionEnabled
         refreshCameraUiLabels()
+        updatePhotoControls()
         syncPipelineFlags()
         c.open(holder.surface, viewfinder.width.coerceAtLeast(1080), viewfinder.height.coerceAtLeast(1920))
     }
