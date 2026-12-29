@@ -60,7 +60,8 @@ object NativeProcessor {
         outRawBuffer: ByteBuffer,
         outRgbBuffer: ByteBuffer?,
         shadowLift: Float,
-        highlightCompress: Float
+        highlightCompress: Float,
+        chromaNoiseScale: Float
     ): IntArray
 
     external fun nativeConvertYuvToRgb(
