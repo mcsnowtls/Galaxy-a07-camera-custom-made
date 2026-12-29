@@ -100,6 +100,7 @@ class CameraController(
 
     private var lastCaptureResult: TotalCaptureResult? = null
     @Volatile private var lastFaceMeteringRect: android.graphics.Rect? = null
+    @Volatile private var lastFaceMeteringUpdateMs: Long = 0L
     private var videoUri: Uri? = null
 
     @Volatile var manual = initialManual
@@ -351,32 +352,55 @@ class CameraController(
 
                     // Use the detected face as the AF/AE metering target. This changes focus/metering only;
                     // no face retouching, smoothing, sharpening or synthetic detail is applied.
-                    if (faceDetectionEnabled && !caps.supportsFixedFocus) {
+                    if (faceDetectionEnabled) {
                         val faces = result.get(CaptureResult.STATISTICS_FACES)
-                        val face = faces?.maxByOrNull { it.score }
+                        val face = faces?.filter { it.score >= 50 }
+                            ?.maxByOrNull { it.bounds.width().toLong() * it.bounds.height().toLong() }
                         val bounds = face?.bounds
                         val maxAf = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
                         val maxAe = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
-                        if (bounds != null && (maxAf > 0 || maxAe > 0) && bounds != lastFaceMeteringRect) {
-                            lastFaceMeteringRect = android.graphics.Rect(bounds)
-                            try {
-                                val updated = cam.createCaptureRequest(template).apply {
-                                    addTarget(surf)
-                                    configureUnprocessedBase(this, forVideo = isRecording.get(), applyVideoToneCurve = true)
-                                    if (isRecording.get()) {
-                                        set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, caps.pickBestFpsRange(videoProfile.fps))
-                                        set(CaptureRequest.CONTROL_AWB_LOCK, true)
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        if (bounds != null && (maxAe > 0 || (maxAf > 0 && !caps.supportsFixedFocus))) {
+                            val active = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                            val padX = (bounds.width() * 0.18f).toInt()
+                            val padY = (bounds.height() * 0.22f).toInt()
+                            val padded = android.graphics.Rect(
+                                bounds.left - padX, bounds.top - padY,
+                                bounds.right + padX, bounds.bottom + padY
+                            )
+                            if (active != null) padded.intersect(active)
+                            val previous = lastFaceMeteringRect
+                            val changedEnough = previous == null ||
+                                kotlin.math.abs(previous.centerX() - padded.centerX()) > padded.width() * 0.12f ||
+                                kotlin.math.abs(previous.centerY() - padded.centerY()) > padded.height() * 0.12f ||
+                                kotlin.math.abs(previous.width() - padded.width()) > padded.width() * 0.18f
+                            if (!padded.isEmpty && changedEnough && nowMs - lastFaceMeteringUpdateMs >= 250L) {
+                                lastFaceMeteringRect = android.graphics.Rect(padded)
+                                lastFaceMeteringUpdateMs = nowMs
+                                try {
+                                    val updated = cam.createCaptureRequest(template).apply {
+                                        addTarget(surf)
+                                        configureUnprocessedBase(this, forVideo = isRecording.get(), applyVideoToneCurve = true)
+                                        if (isRecording.get()) {
+                                            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, caps.pickBestFpsRange(videoProfile.fps))
+                                            set(CaptureRequest.CONTROL_AWB_LOCK, true)
+                                        }
+                                        if (maxAf > 0 && !caps.supportsFixedFocus) {
+                                            set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(padded), MeteringRectangle.METERING_WEIGHT_MAX)))
+                                        }
+                                        if (maxAe > 0) {
+                                            set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(padded), MeteringRectangle.METERING_WEIGHT_MAX)))
+                                        }
                                     }
-                                    val region = MeteringRectangle(android.graphics.Rect(bounds), MeteringRectangle.METERING_WEIGHT_MAX)
-                                    if (maxAf > 0) set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
-                                    if (maxAe > 0) set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+                                    session.setRepeatingRequest(updated.build(), previewCallback, camHandler)
+                                } catch (_: Throwable) {
+                                    // Ignore a metering update if the camera session is transitioning.
                                 }
-                                session.setRepeatingRequest(updated.build(), previewCallback, camHandler)
-                            } catch (_: Throwable) {
-                                // Ignore a metering update if the camera session is transitioning.
                             }
+                        } else if (bounds == null) {
+                            lastFaceMeteringRect = null
                         }
-                    } else if (!faceDetectionEnabled) {
+                    } else {
                         lastFaceMeteringRect = null
                     }
                 }
@@ -709,7 +733,8 @@ class CameraController(
                     outRawBuffer = outRaw,
                     outRgbBuffer = outRgb,
                     shadowLift = if (nightMode) 0.25f else 0.65f,
-                    highlightCompress = if (nightMode) 1.1f else 0.9f
+                    highlightCompress = if (nightMode) 1.1f else 0.9f,
+                    chromaNoiseScale = if (caps.isFrontCamera) 0.88f else 1.0f
                 )
                 frames.clear()
 
