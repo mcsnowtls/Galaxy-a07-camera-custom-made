@@ -281,7 +281,7 @@ class MainActivity : Activity(), CameraEvents {
         pillFormat.setOnClickListener {
             photoOutputFormat = when (photoOutputFormat) {
                 PhotoOutputFormat.JPEG -> PhotoOutputFormat.PNG
-                PhotoOutputFormat.PNG -> PhotoOutputFormat.RAW
+                PhotoOutputFormat.PNG -> if (caps.supportsRaw) PhotoOutputFormat.RAW else PhotoOutputFormat.JPEG
                 PhotoOutputFormat.RAW -> PhotoOutputFormat.JPEG
             }
             controller?.photoOutputFormat = photoOutputFormat
