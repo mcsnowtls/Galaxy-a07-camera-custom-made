@@ -244,10 +244,15 @@ class CameraController(
             b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
         }
         when {
-            videoProfile.noiseReductionOff && caps.supportsNrOff ->
+            // Keep the video profile's explicit NR-off choice confined to video.
+            // Still photos retain minimal ISP denoising; software burst processing handles
+            // chroma noise while preserving luminance texture and avoiding waxy skin.
+            forVideo && videoProfile.noiseReductionOff && caps.supportsNrOff ->
                 b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
             caps.supportsNrMinimal ->
                 b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_MINIMAL)
+            CameraMetadata.NOISE_REDUCTION_MODE_FAST in caps.availableNrModes ->
+                b.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
         }
         if (caps.supportsAberrationOff) {
             b.set(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CameraMetadata.COLOR_CORRECTION_ABERRATION_MODE_OFF)
