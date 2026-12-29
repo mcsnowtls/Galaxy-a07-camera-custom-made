@@ -161,6 +161,7 @@
             <TextView android:id="@+id/chip90s" style="@style/HudPill" android:text="1:30" />
             <TextView android:id="@+id/chip240s" style="@style/HudPill" android:text="4:00 ASTRO" />
             <TextView android:id="@+id/chipStackMode" style="@style/HudPill" android:text="MEAN" />
+            <TextView android:id="@+id/chipDarkFrame" style="@style/HudPill" android:text="DARK OFF" />
         </LinearLayout>
 
         <LinearLayout
