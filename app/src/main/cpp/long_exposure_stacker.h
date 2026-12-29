@@ -14,7 +14,7 @@ class LongExposureStacker {
 public:
     LongExposureStacker(int width, int height, StackMode mode, float whiteLevel);
 
-    void setDarkFrame(const uint16_t* dark, int rowStridePixels);
+    void setDarkFrame(const uint16_t* dark, int rowStridePixels, const float blackLevel[4]);
     void accumulateFrame(const uint16_t* frame, int rowStridePixels, const float blackLevel[4]);
     int frameCount() const { return mFrameCount; }
     void finalize(uint16_t* outBayer, const float blackLevel[4], bool suppressHotPixels) const;
