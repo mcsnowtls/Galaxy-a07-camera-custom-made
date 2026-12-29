@@ -614,7 +614,7 @@ class CameraController(
         val baseExp = lastCaptureResult?.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 8_000_000L
         val baseIso = lastCaptureResult?.get(CaptureResult.SENSOR_SENSITIVITY) ?: 100
         val nightFloorNs = minOf(caps.exposureRangeNs.upper, 500_000_000L)
-        val hdrExp = if (nightMode) maxOf(baseExp, nightFloorNs).coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper) else (baseExp * 0.35).toLong().coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper)
+        val hdrExp = if (nightMode) minOf(maxOf(baseExp, nightFloorNs), 500_000_000L).coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper) else (baseExp * 0.35).toLong().coerceIn(caps.exposureRangeNs.lower, caps.exposureRangeNs.upper)
         val hdrIso = if (nightMode) baseIso.coerceIn(caps.isoRange.lower, minOf(caps.isoRange.upper, 1600)) else baseIso.coerceIn(caps.isoRange.lower, caps.isoRange.upper)
 
         rawCallback = { img, _ ->
