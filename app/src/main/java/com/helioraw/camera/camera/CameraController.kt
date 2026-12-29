@@ -314,6 +314,18 @@ class CameraController(
                 )
             }
         }
+        // Carry the latest detected face region into still-photo requests as well as preview.
+        val faceRegion = lastFaceMeteringRect
+        if (faceDetectionEnabled && faceRegion != null && !faceRegion.isEmpty) {
+            val maxAf = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+            val maxAe = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+            if (maxAf > 0 && !caps.supportsFixedFocus && !m.manualFocus) {
+                b.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(faceRegion), MeteringRectangle.METERING_WEIGHT_MAX)))
+            }
+            if (maxAe > 0 && m.autoExposure) {
+                b.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(faceRegion), 850)))
+            }
+        }
     }
 
     private fun startRepeatingPreview() {
