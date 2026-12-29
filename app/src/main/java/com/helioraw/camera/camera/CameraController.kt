@@ -806,7 +806,7 @@ class CameraController(
                 val refMeta = synchronized(results) { results.firstOrNull() } ?: lastCaptureResult
                 val w = yuvSize.width
                 val h = yuvSize.height
-                events.onStatus("${caps.facingLabel} HDR+ merging $nFrames YUV frames (NEON)...")
+                events.onStatus(if (nightMode) "${caps.facingLabel} NIGHT aligning YUV frames and reducing chroma noise..." else "${caps.facingLabel} HDR+ merging $nFrames YUV frames (NEON)...")
 
                 val outRgb = ByteBuffer.allocateDirect(w * h * 3).order(ByteOrder.nativeOrder())
                 val stats = NativeProcessor.nativeMergeHdrPlusYuv(
@@ -817,8 +817,8 @@ class CameraController(
                     height = h,
                     iso = (refMeta?.get(CaptureResult.SENSOR_SENSITIVITY) ?: hdrIso).toFloat(),
                     outRgbBuffer = outRgb,
-                    shadowLift = 0.65f,
-                    highlightCompress = 0.9f
+                    shadowLift = if (nightMode) 0.25f else 0.65f,
+                    highlightCompress = if (nightMode) 1.1f else 0.9f
                 )
                 packedFrames.clear()
 
@@ -831,7 +831,7 @@ class CameraController(
                 }
                 bmp.recycle()
                 withContext(Dispatchers.Main) {
-                    if (uri != null) events.onMediaSaved(uri, "${caps.facingLabel} HDR+ ${stats[1]}f YUV ${photoOutputFormat.name}")
+                    if (uri != null) events.onMediaSaved(uri, if (nightMode) "${caps.facingLabel} NIGHT ${stats[1]} YUV frames • chroma NR • ${photoOutputFormat.name}" else "${caps.facingLabel} HDR+ ${stats[1]}f YUV ${photoOutputFormat.name}")
                     else events.onError("RAW output requires a camera with RAW sensor support")
                 }
             } catch (_: CancellationException) {
