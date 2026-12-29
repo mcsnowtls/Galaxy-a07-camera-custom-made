@@ -79,7 +79,8 @@ class CameraController(
     private val context: Context,
     val caps: CameraCapabilities,
     private val events: CameraEvents,
-    initialManual: ManualSettings = ManualSettings()
+    initialManual: ManualSettings = ManualSettings(),
+    private val displayRotationDegrees: Int = 0
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val camManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -128,7 +129,11 @@ class CameraController(
             cameraWidth = vidSize.width,
             cameraHeight = vidSize.height,
             mirrorPreview = caps.isFrontCamera,
-            previewRotationDegrees = caps.sensorOrientation
+            previewRotationDegrees = if (caps.isFrontCamera) {
+                (caps.sensorOrientation + displayRotationDegrees) % 360
+            } else {
+                (caps.sensorOrientation - displayRotationDegrees + 360) % 360
+            }
         )
         engine.flags = renderFlags
         engine.init(previewSurface, pW, pH)
