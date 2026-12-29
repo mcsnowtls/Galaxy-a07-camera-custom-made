@@ -20,12 +20,18 @@ LongExposureStacker::LongExposureStacker(int width, int height, StackMode mode, 
       mWhiteLevel(whiteLevel),
       mAccum(static_cast<size_t>(width) * height, 0.0f) {}
 
-void LongExposureStacker::setDarkFrame(const uint16_t* dark, int rowStridePixels) {
+void LongExposureStacker::setDarkFrame(
+    const uint16_t* dark,
+    int rowStridePixels,
+    const float blackLevel[4]
+) {
+    // Store dark signal only; the sensor black pedestal is restored at finalize.
+    const float avgBlack = 0.25f * (blackLevel[0] + blackLevel[1] + blackLevel[2] + blackLevel[3]);
     mDark.resize(static_cast<size_t>(mWidth) * mHeight);
     for (int y = 0; y < mHeight; ++y) {
         const uint16_t* src = dark + static_cast<size_t>(y) * rowStridePixels;
         float* dst = mDark.data() + static_cast<size_t>(y) * mWidth;
-        for (int x = 0; x < mWidth; ++x) dst[x] = static_cast<float>(src[x]);
+        for (int x = 0; x < mWidth; ++x) dst[x] = std::max(0.0f, static_cast<float>(src[x]) - avgBlack);
     }
     mHasDark = true;
 }
