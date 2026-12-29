@@ -221,7 +221,7 @@ class MainActivity : Activity(), CameraEvents {
         btnSwitchCam.setBackgroundResource(if (caps.isFrontCamera) R.drawable.bg_pill_active else R.drawable.bg_pill)
         tabRaw.text = "PHOTO"
 
-        val activeVid = caps.pickBestVideoSize()
+        val activeVid = selectedVideoSize()
         val activeFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
         pillFps.text = "${activeVid.height}p$activeFps"
 
