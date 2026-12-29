@@ -82,7 +82,8 @@ object NativeProcessor {
         iso: Float,
         outRgbBuffer: ByteBuffer,
         shadowLift: Float,
-        highlightCompress: Float
+        highlightCompress: Float,
+        chromaNoiseScale: Float
     ): IntArray
 
     external fun nativeCreateLongExpYuvStacker(
