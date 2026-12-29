@@ -94,7 +94,7 @@ class MainActivity : Activity(), CameraEvents {
     private var nrOff = false
     private var maxModeEnabled = true
     private var photoOutputFormat = PhotoOutputFormat.JPEG
-    private var faceDetectionEnabled = false
+    private var faceDetectionEnabled = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -197,6 +197,7 @@ class MainActivity : Activity(), CameraEvents {
             displayRotationDegrees = displayRotationDegrees
         )
         controller = c
+        c.faceDetectionEnabled = faceDetectionEnabled
         refreshCameraUiLabels()
         syncPipelineFlags()
         c.open(holder.surface, viewfinder.width.coerceAtLeast(1080), viewfinder.height.coerceAtLeast(1920))
