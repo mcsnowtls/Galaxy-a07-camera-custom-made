@@ -255,10 +255,10 @@ static std::vector<MotionVec> alignPyramid(
 }
 
 // Identical bilateral local tone mapper as hdr_plus_engine.cpp — zero sharpening
-static void reduceYuvChromaNoise(std::vector<float>& rgb, int w, int h, float iso) {
+static void reduceYuvChromaNoise(std::vector<float>& rgb, int w, int h, float iso, float strengthScale) {
     // Luma-guided chroma denoising for YUV-only sensors, including the front camera.
     // The rolling-row implementation avoids a full-frame scratch allocation.
-    const float strength = clampf((iso - 180.0f) / 1800.0f, 0.0f, 0.42f);
+    const float strength = clampf((iso - 180.0f) / 1800.0f, 0.0f, 0.42f) * clampf(strengthScale, 0.0f, 1.25f);
     if (strength < 0.02f || w < 3 || h < 3) return;
     struct Row {
         std::vector<float> y, cb, cr;
@@ -318,7 +318,8 @@ static void bilateralToneMap(
     int w,
     int h,
     float shadowLift,
-    float highlightCompress
+    float highlightCompress,
+    float chromaNoiseScale
 ) {
     const size_t nPix = static_cast<size_t>(w) * h;
     std::vector<float> logY(nPix);
@@ -640,7 +641,7 @@ YuvHdrResult mergeHdrPlusYuvBurst(
     std::vector<float>().swap(vAcc);
     std::vector<float>().swap(cW);
 
-    reduceYuvChromaNoise(linearRgb, width, height, iso);
+    reduceYuvChromaNoise(linearRgb, width, height, iso, chromaNoiseScale);
     bilateralToneMap(linearRgb, width, height, shadowLiftStrength, highlightCompress);
 
     for (size_t i = 0; i < nPix * 3; ++i) {
