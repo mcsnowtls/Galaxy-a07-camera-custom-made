@@ -229,7 +229,7 @@ class CameraController(
         startRepeatingPreview()
     }
 
-    private fun configureUnprocessedBase(b: CaptureRequest.Builder, forVideo: Boolean) {
+    private fun configureUnprocessedBase(b: CaptureRequest.Builder, forVideo: Boolean, applyVideoToneCurve: Boolean = forVideo) {
         // Zero artificial sharpening on both rear and front/selfie cameras
         if (caps.supportsEdgeOff) {
             b.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
@@ -269,7 +269,7 @@ class CameraController(
         b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
         b.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
 
-        if (forVideo && caps.supportsTonemapCurve) {
+        if (applyVideoToneCurve && caps.supportsTonemapCurve) {
             b.set(CaptureRequest.TONEMAP_MODE, CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE)
             b.set(
                 CaptureRequest.TONEMAP_CURVE,
@@ -318,7 +318,8 @@ class CameraController(
                 addTarget(surf)
                 configureUnprocessedBase(
                     this,
-                    forVideo = true
+                    forVideo = isRecording.get(),
+                    applyVideoToneCurve = true
                 )
                 if (isRecording.get()) {
                     set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, caps.pickBestFpsRange(videoProfile.fps))
