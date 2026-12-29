@@ -47,6 +47,10 @@ class GlVideoEngine(
     @Volatile private var previewH = 1920
     private var encoderW = 1920
     private var encoderH = 1080
+    // Camera SurfaceTexture timestamps are monotonic since boot, not relative to REC start.
+    // MediaMuxer needs clip-relative presentation timestamps beginning near zero.
+    private var encoderStartTimestampNs = -1L
+    private var lastEncoderPresentationNs = -1L
 
     private val texMatrix = FloatArray(16)
     @Volatile var flags: RenderFlags = RenderFlags()
@@ -121,6 +125,8 @@ class GlVideoEngine(
             if (surface != null && eglDisplay != EGL14.EGL_NO_DISPLAY && eglConfig != null) {
                 encoderW = w
                 encoderH = h
+                encoderStartTimestampNs = -1L
+                lastEncoderPresentationNs = -1L
                 encoderEglSurface = EGL14.eglCreateWindowSurface(
                     eglDisplay, eglConfig, surface, intArrayOf(EGL14.EGL_NONE), 0
                 )
@@ -143,7 +149,10 @@ class GlVideoEngine(
         if (encoderEglSurface != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(eglDisplay, encoderEglSurface, encoderEglSurface, eglContext)
             drawPass(encoderW, encoderH, isPreview = false, tsNs = tsNs)
-            EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderEglSurface, tsNs)
+            if (encoderStartTimestampNs < 0L) encoderStartTimestampNs = tsNs
+            val relativePtsNs = (tsNs - encoderStartTimestampNs).coerceAtLeast(lastEncoderPresentationNs + 1L)
+            lastEncoderPresentationNs = relativePtsNs
+            EGLExt.eglPresentationTimeANDROID(eglDisplay, encoderEglSurface, relativePtsNs)
             EGL14.eglSwapBuffers(eglDisplay, encoderEglSurface)
         }
     }
