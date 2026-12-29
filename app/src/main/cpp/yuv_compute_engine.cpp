@@ -318,8 +318,7 @@ static void bilateralToneMap(
     int w,
     int h,
     float shadowLift,
-    float highlightCompress,
-    float chromaNoiseScale
+    float highlightCompress
 ) {
     const size_t nPix = static_cast<size_t>(w) * h;
     std::vector<float> logY(nPix);
