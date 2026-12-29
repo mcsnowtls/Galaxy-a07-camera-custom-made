@@ -86,7 +86,9 @@ class MainActivity : Activity(), CameraEvents {
     private var peaking = false
     private var zebra = false
     private var lut = true
-    private var logEnabled = true
+    private var logEnabled = false
+    private var gridEnabled = false
+    private var videoAspectWide = true
     private var nrOff = false
     private var maxModeEnabled = true
     private var photoOutputFormat = PhotoOutputFormat.JPEG
@@ -103,6 +105,7 @@ class MainActivity : Activity(), CameraEvents {
         caps = CameraCapabilities.probeCamera(camManager, currentFacing)
 
         bindViews()
+        loadCameraPreferences()
         setupListeners()
         refreshCameraUiLabels()
 
@@ -253,7 +256,7 @@ class MainActivity : Activity(), CameraEvents {
         statusText.text = when (currentMode) {
             ShootMode.HDR_PLUS -> "${caps.facingLabel} HDR+ (${sharedManual.hdrBurstCount}f ${if (caps.supportsRaw) "RAW" else "YUV"} NEON)"
             ShootMode.RAW -> "${caps.facingLabel} ${caps.bestStillSize?.let { String.format("%.1fMP", (it.width.toLong() * it.height.toLong()) / 1e6) } ?: ""} $fmt"
-            ShootMode.VIDEO -> "${caps.facingLabel} ${pillFps.text} Unsharpened ${if (logEnabled) "H-LOG" else "REC.709"}"
+            ShootMode.VIDEO -> "${caps.facingLabel} ${pillFps.text} Unsharpened ${if (logEnabled) "H-LOG" else "NATURAL"}"
             ShootMode.LONG_EXP -> "${caps.facingLabel} ${sharedManual.longExpTargetSec}s $stackName ($fmt) • Tripod"
         }
     }
@@ -269,12 +272,20 @@ class MainActivity : Activity(), CameraEvents {
                 .show()
         }
 
+        findViewById<TextView>(R.id.btnSettings).setOnClickListener { showCameraSettings() }
+
         findViewById<TextView>(R.id.btnManual).setOnClickListener {
             manualDrawer.visibility = if (manualDrawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
 
         // Max Mode keeps H-LOG and temporal/spatial noise reduction enabled for video.
-        pillLog.isClickable = false
+        pillLog.setOnClickListener {
+            logEnabled = !logEnabled
+            saveCameraPreferences()
+            syncPipelineFlags()
+            updateModeStatusText()
+        }
+        pillLog.isClickable = true
         pillNr.isClickable = false
         pillEdge.isClickable = false
         pillLog.alpha = 0.82f
@@ -302,10 +313,10 @@ class MainActivity : Activity(), CameraEvents {
         }
         pillPeak.setOnClickListener { peaking = !peaking; syncPipelineFlags() }
         pillZebra.setOnClickListener { zebra = !zebra; syncPipelineFlags() }
-        pillLut.setOnClickListener { lut = !lut; syncPipelineFlags() }
+        pillLut.isClickable = false
         pillFps.setOnClickListener {
             preferredVideoFps = if (preferredVideoFps == 30 && caps.maxFpsSupported >= 60) 60 else 30
-            val activeVid = caps.pickBestVideoSize()
+            val activeVid = selectedVideoSize()
             val actualFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
             controller?.videoProfile = controller?.videoProfile?.copy(fps = actualFps, size = activeVid)
                 ?: VideoProfile(size = activeVid, fps = actualFps)
@@ -455,34 +466,89 @@ class MainActivity : Activity(), CameraEvents {
         controller?.faceDetectionEnabled = faceDetectionEnabled
     }
 
+
+    private fun loadCameraPreferences() {
+        val prefs = getSharedPreferences("helioraw_camera", MODE_PRIVATE)
+        gridEnabled = prefs.getBoolean("grid_enabled", false)
+        logEnabled = prefs.getBoolean("video_log", false)
+        videoAspectWide = prefs.getBoolean("video_aspect_wide", true)
+    }
+
+    private fun saveCameraPreferences() {
+        getSharedPreferences("helioraw_camera", MODE_PRIVATE).edit()
+            .putBoolean("grid_enabled", gridEnabled)
+            .putBoolean("video_log", logEnabled)
+            .putBoolean("video_aspect_wide", videoAspectWide)
+            .apply()
+    }
+
+    private fun selectedVideoSize(): android.util.Size {
+        val targetW = if (videoAspectWide) 1920 else 1440
+        val targetH = 1080
+        val targetRatio = targetW.toFloat() / targetH.toFloat()
+        val candidates = caps.videoSizes.filter {
+            kotlin.math.abs(it.width.toFloat() / it.height.toFloat() - targetRatio) < 0.025f &&
+                it.width <= targetW && it.height <= targetH
+        }
+        return candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
+            ?: caps.pickBestVideoSize()
+    }
+
+    private fun showCameraSettings() {
+        val labels = arrayOf(
+            "Composition grid: " + if (gridEnabled) "Rule of thirds ON" else "OFF",
+            "Video colour: " + if (logEnabled) "H-LOG" else "Natural / REC.709",
+            "Video aspect ratio: " + if (videoAspectWide) "16:9" else "4:3"
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Camera settings")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> gridEnabled = !gridEnabled
+                    1 -> logEnabled = !logEnabled
+                    2 -> videoAspectWide = !videoAspectWide
+                }
+                saveCameraPreferences()
+                syncPipelineFlags()
+                refreshCameraUiLabels()
+                statusText.text = "Settings updated • " +
+                    (if (videoAspectWide) "16:9" else "4:3") + " • " +
+                    (if (logEnabled) "H-LOG" else "Natural") + " • " +
+                    (if (gridEnabled) "Grid ON" else "Grid OFF")
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun syncPipelineFlags() {
-        val activeVid = caps.pickBestVideoSize()
+        val activeVid = selectedVideoSize()
         val actualFps = preferredVideoFps.coerceAtMost(caps.maxFpsSupported)
         val profile = VideoProfile(size = activeVid, fps = actualFps,
             bitrateMbps = if (maxModeEnabled) 300 else 60,
             codec = VideoCodecChoice.HEVC, edgeOff = true, noiseReductionOff = false,
-            tonemapCurve = LogTonemapCurves.CurveType.LINEAR, applyDitherBeforeEncode = true)
+            tonemapCurve = if (logEnabled) LogTonemapCurves.CurveType.HELIO_LOG else LogTonemapCurves.CurveType.STANDARD,
+            applyDitherBeforeEncode = true)
         controller?.let { c ->
             c.videoProfile = profile
-            c.renderFlags = RenderFlags(applyLogInShader = true, applyRec709Lut = lut,
-                showZebra = zebra, showPeaking = peaking, applyDither = true)
+            c.renderFlags = RenderFlags(applyLogInShader = false, applyRec709Lut = logEnabled && lut,
+                showZebra = zebra, showPeaking = peaking, showGrid = gridEnabled, applyDither = true)
             c.applyPreviewSettings()
         }
         updatePhotoControls()
         pillMax.text = if (maxModeEnabled) "MAX ON" else "MAX OFF"
         pillMax.setBackgroundResource(if (maxModeEnabled) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
-        pillLog.text = "H-LOG LOCK"
-        pillLog.setBackgroundResource(R.drawable.bg_glass_pill)
+        pillLog.text = if (logEnabled) "COLOR H-LOG" else "COLOR NATURAL"
+        pillLog.setBackgroundResource(if (logEnabled) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
         pillEdge.text = "EDGE OFF"
         pillEdge.setBackgroundResource(R.drawable.bg_glass_pill)
         pillNr.text = "NR LOCK"
         pillNr.setBackgroundResource(R.drawable.bg_glass_pill)
         pillPeak.text = if (peaking) "PEAK ON" else "PEAK OFF"
         pillZebra.text = if (zebra) "ZEBRA ON" else "ZEBRA OFF"
-        pillLut.text = if (lut) "LUT ON" else "LUT OFF"
+        pillLut.text = if (logEnabled && lut) "LOG VIEW LUT" else "NATURAL VIEW"
         pillPeak.setBackgroundResource(if (peaking) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
         pillZebra.setBackgroundResource(if (zebra) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
-        pillLut.setBackgroundResource(if (lut) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
+        pillLut.setBackgroundResource(if (logEnabled && lut) R.drawable.bg_glass_pill_active else R.drawable.bg_glass_pill)
     }
     override fun onStatus(msg: String) = runOnUiThread { statusText.text = msg }
 
