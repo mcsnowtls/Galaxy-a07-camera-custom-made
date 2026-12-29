@@ -104,7 +104,8 @@ Java_com_helioraw_camera_imaging_NativeProcessor_nativeMergeHdrPlus(
     jobject outRawBuffer,
     jobject outRgbBuffer,
     jfloat shadowLift,
-    jfloat highlightCompress
+    jfloat highlightCompress,
+    jfloat chromaNoiseScale
 ) {
     const int n = env->GetArrayLength(frameBuffers);
     std::vector<const uint16_t*> ptrs(n);
@@ -202,7 +203,7 @@ Java_com_helioraw_camera_imaging_NativeProcessor_nativeMergeHdrPlusYuv(
         env->DeleteLocalRef(vb);
     }
 
-    YuvHdrResult res = mergeHdrPlusYuvBurst(views, width, height, iso, shadowLift, highlightCompress);
+    YuvHdrResult res = mergeHdrPlusYuvBurst(views, width, height, iso, shadowLift, highlightCompress, chromaNoiseScale);
     if (outRgbBuffer && !res.rgb.empty()) {
         auto* outPtr = reinterpret_cast<uint8_t*>(env->GetDirectBufferAddress(outRgbBuffer));
         if (outPtr) std::memcpy(outPtr, res.rgb.data(), res.rgb.size());
