@@ -14,10 +14,20 @@ object CameraShaders {
         layout(location = 1) in vec2 aTexCoord;
         uniform mat4 uTexMatrix;
         uniform int uMirrorPreviewX;
+        uniform float uPreviewRotation;
         out vec2 vTexCoord;
         void main() {
-            float sx = (uMirrorPreviewX == 1) ? -aPosition.x : aPosition.x;
-            gl_Position = vec4(sx, aPosition.y, aPosition.z, aPosition.w);
+            // Rotate the preview quad in display space. Rotating texture UVs
+            // alone leaves the camera frame's geometry/aspect orientation wrong.
+            vec2 position = aPosition.xy;
+            float angle = radians(uPreviewRotation);
+            float cs = cos(angle);
+            float sn = sin(angle);
+            position = mat2(cs, -sn, sn, cs) * position;
+            // Mirror the front camera horizontally AFTER rotation, so the
+            // selfie preview mirrors left/right in portrait display coordinates.
+            if (uMirrorPreviewX == 1) position.x = -position.x;
+            gl_Position = vec4(position, aPosition.z, aPosition.w);
             vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
         }
     """.trimIndent()
@@ -70,15 +80,7 @@ object CameraShaders {
 
         void main() {
             vec2 uv = vTexCoord;
-            // Rotate the sampling coordinates in the inverse direction so the
-            // displayed image follows the device's physical orientation.
-            if (uIsPreviewPass == 1 && abs(uPreviewRotation) > 1.0) {
-                float angle = radians(-uPreviewRotation);
-                vec2 p = uv - vec2(0.5);
-                float cs = cos(angle);
-                float sn = sin(angle);
-                uv = mat2(cs, -sn, sn, cs) * p + vec2(0.5);
-            }
+            // Preview orientation is applied to the quad in the vertex shader.
 
             float sourceAspect = max(uSourceAspect, 0.001);
             float targetAspect = max(uTargetAspect, 0.001);
