@@ -126,18 +126,23 @@ class CameraController(
     @SuppressLint("MissingPermission")
     fun open(previewSurface: Surface, pW: Int, pH: Int) {
         val vidSize = caps.pickBestVideoSize(videoProfile.size.width, videoProfile.size.height)
+        val stillSize = if (caps.supportsRaw) caps.rawSize else caps.maxYuvSize
+        val stillAspect = stillSize?.let { it.width.toFloat() / it.height.toFloat() }
+        val previewSize = if (stillAspect != null && caps.previewSizes.isNotEmpty()) {
+            caps.previewSizes
+                .filter { it.width <= 1920 && it.height <= 1440 }
+                .minByOrNull { kotlin.math.abs(it.width.toFloat() / it.height.toFloat() - stillAspect) }
+                ?: caps.previewSizes.minByOrNull { kotlin.math.abs(it.width.toFloat() / it.height.toFloat() - stillAspect) }
+                ?: vidSize
+        } else vidSize
         val clampedFps = videoProfile.fps.coerceAtMost(caps.maxFpsSupported)
         videoProfile = videoProfile.copy(size = vidSize, fps = clampedFps)
 
         val engine = GlVideoEngine(
-            cameraWidth = vidSize.width,
-            cameraHeight = vidSize.height,
+            cameraWidth = previewSize.width,
+            cameraHeight = previewSize.height,
             mirrorPreview = caps.isFrontCamera,
-            previewRotationDegrees = if (caps.isFrontCamera) {
-                (caps.sensorOrientation + displayRotationDegrees) % 360
-            } else {
-                (caps.sensorOrientation - displayRotationDegrees + 360) % 360
-            }
+            previewRotationDegrees = previewRotationDegrees
         )
         engine.flags = renderFlags
         engine.init(previewSurface, pW, pH)
@@ -184,7 +189,7 @@ class CameraController(
                 cameraDevice = camera
                 createSession()
                 val pipeline = if (caps.supportsRaw) "RAW ${caps.cfaName}" else "YUV CLEAN"
-                events.onStatus("Ready • ${caps.facingLabel} ${caps.hardwareLevelName} • $pipeline")
+                events.onStatus("Ready • ${caps.facingLabel} ${caps.hardwareLevelName} • $pipeline • preview ${previewSize.width}x${previewSize.height}")
             }
             override fun onDisconnected(camera: CameraDevice) {
                 camera.close()
@@ -237,6 +242,92 @@ class CameraController(
     fun applyPreviewSettings() {
         startRepeatingPreview()
     }
+
+    /**
+     * Focus and meter at a point in the displayed preview. Coordinates are normalized
+     * view coordinates (0..1); the point is transformed back into sensor coordinates
+     * using the exact preview rotation and front-camera mirror applied by the renderer.
+     */
+    fun focusAt(normalizedX: Float, normalizedY: Float) {
+        val cam = cameraDevice ?: return
+        val session = captureSession ?: return
+        val surf = glEngine?.cameraSurface ?: return
+        val active = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return
+        val maxAf = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+        val maxAe = caps.characteristics.get(android.hardware.camera2.CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+        if (maxAf <= 0 && maxAe <= 0) {
+            events.onStatus("Tap focus unavailable on this camera")
+            return
+        }
+
+        var x = normalizedX.coerceIn(0f, 1f)
+        val y = normalizedY.coerceIn(0f, 1f)
+        // Undo the front preview mirror first.
+        if (caps.isFrontCamera) x = 1f - x
+        // Undo the display rotation to map the tap into the unrotated sensor image.
+        val sensorPoint = when (previewRotationDegrees) {
+            90 -> Pair(y, 1f - x)
+            180 -> Pair(1f - x, 1f - y)
+            270 -> Pair(1f - y, x)
+            else -> Pair(x, y)
+        }
+        val cx = active.left + (sensorPoint.first * active.width()).toInt()
+        val cy = active.top + (sensorPoint.second * active.height()).toInt()
+        val halfW = (active.width() * 0.055f).toInt().coerceAtLeast(1)
+        val halfH = (active.height() * 0.055f).toInt().coerceAtLeast(1)
+        val region = android.graphics.Rect(
+            (cx - halfW).coerceAtLeast(active.left),
+            (cy - halfH).coerceAtLeast(active.top),
+            (cx + halfW).coerceAtMost(active.right),
+            (cy + halfH).coerceAtMost(active.bottom)
+        )
+        if (region.isEmpty) return
+
+        tapFocusUntilMs = android.os.SystemClock.elapsedRealtime() + 3000L
+        lastFaceMeteringRect = android.graphics.Rect(region)
+        lastFaceMeteringUpdateMs = tapFocusUntilMs
+        camHandler.post {
+            try {
+                val base = cam.createCaptureRequest(if (isRecording.get()) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW).apply {
+                    addTarget(surf)
+                    configureUnprocessedBase(this, forVideo = isRecording.get(), applyVideoToneCurve = true)
+                    if (maxAf > 0 && !caps.supportsFixedFocus) {
+                        set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+                        set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(region), MeteringRectangle.METERING_WEIGHT_MAX)))
+                        set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                    }
+                    if (maxAe > 0) {
+                        set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(region), MeteringRectangle.METERING_WEIGHT_MAX)))
+                    }
+                }
+                session.capture(base.build(), object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureCompleted(s: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                        try {
+                            val repeat = cam.createCaptureRequest(if (isRecording.get()) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW).apply {
+                                addTarget(surf)
+                                configureUnprocessedBase(this, forVideo = isRecording.get(), applyVideoToneCurve = true)
+                                if (maxAf > 0 && !caps.supportsFixedFocus) {
+                                    set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+                                    set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(region), MeteringRectangle.METERING_WEIGHT_MAX)))
+                                    set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
+                                }
+                                if (maxAe > 0) set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(MeteringRectangle(android.graphics.Rect(region), MeteringRectangle.METERING_WEIGHT_MAX)))
+                                if (isRecording.get()) {
+                                    set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, caps.pickBestFpsRange(videoProfile.fps))
+                                    set(CaptureRequest.CONTROL_AWB_LOCK, true)
+                                }
+                            }
+                            session.setRepeatingRequest(repeat.build(), null, camHandler)
+                            events.onStatus(if (caps.supportsFixedFocus) "Exposure metered at tap" else "Focusing at tap")
+                        } catch (_: Throwable) { }
+                    }
+                }, camHandler)
+            } catch (t: Throwable) {
+                events.onError("Tap focus failed: ${t.message}")
+            }
+        }
+    }
+
 
     private fun configureUnprocessedBase(b: CaptureRequest.Builder, forVideo: Boolean, applyVideoToneCurve: Boolean = forVideo) {
         // Zero artificial sharpening on both rear and front/selfie cameras
@@ -369,7 +460,7 @@ class CameraController(
 
                     // Use the detected face as the AF/AE metering target. This changes focus/metering only;
                     // no face retouching, smoothing, sharpening or synthetic detail is applied.
-                    if (faceDetectionEnabled) {
+                    if (faceDetectionEnabled && android.os.SystemClock.elapsedRealtime() >= tapFocusUntilMs) {
                         val faces = result.get(CaptureResult.STATISTICS_FACES)
                         val face = faces?.filter { it.score >= 50 }
                             ?.maxByOrNull { it.bounds.width().toLong() * it.bounds.height().toLong() }
