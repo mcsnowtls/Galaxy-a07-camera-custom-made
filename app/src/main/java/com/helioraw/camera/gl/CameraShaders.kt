@@ -97,16 +97,31 @@ object CameraShaders {
                     uv.x = (uv.x - left) / imageWidth;
                 }
 
-                // Mirror in display coordinates, then inverse-rotate the
-                // sampling coordinates so the camera image rotates in-frame.
-                if (uMirrorPreviewX == 1) uv.x = 1.0 - uv.x;
-                if (abs(uPreviewRotation) > 1.0) {
-                    float angle = radians(uPreviewRotation);
-                    float cs = cos(angle);
-                    float sn = sin(angle);
-                    vec2 p = uv - vec2(0.5);
-                    uv = vec2(cs * p.x + sn * p.y,
-                              -sn * p.x + cs * p.y) + vec2(0.5);
+                // Convert display-space coordinates to camera-buffer coordinates.
+                // Use exact quarter-turn mappings, not a normalized square rotation:
+                // rotating a non-square image with sin/cos around its center crops
+                // source pixels because the x/y axes have different physical scales.
+                // The letterbox has already been removed above, so each mapping
+                // spans the complete camera buffer without stretching or cropping.
+                float rotation = mod(uPreviewRotation + 360.0, 360.0);
+                if (rotation > 45.0 && rotation < 135.0) {
+                    uv = vec2(uv.y, 1.0 - uv.x);
+                } else if (rotation >= 135.0 && rotation < 225.0) {
+                    uv = vec2(1.0 - uv.x, 1.0 - uv.y);
+                } else if (rotation >= 225.0 && rotation < 315.0) {
+                    uv = vec2(1.0 - uv.y, uv.x);
+                }
+                // Selfie mirroring is applied in display space before the
+                // orientation mapping, matching the preview's visual coordinates.
+                if (uMirrorPreviewX == 1) {
+                    // Mirror the displayed image, not the unrotated sensor axes.
+                    if (rotation > 45.0 && rotation < 135.0) {
+                        uv.y = 1.0 - uv.y;
+                    } else if (rotation >= 225.0 && rotation < 315.0) {
+                        uv.y = 1.0 - uv.y;
+                    } else {
+                        uv.x = 1.0 - uv.x;
+                    }
                 }
             } else {
                 // Keep the encoder's existing fill/crop behavior independent
