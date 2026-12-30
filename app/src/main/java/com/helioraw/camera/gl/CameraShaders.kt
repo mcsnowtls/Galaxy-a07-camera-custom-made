@@ -13,21 +13,12 @@ object CameraShaders {
         layout(location = 0) in vec4 aPosition;
         layout(location = 1) in vec2 aTexCoord;
         uniform mat4 uTexMatrix;
-        uniform int uMirrorPreviewX;
-        uniform float uPreviewRotation;
         out vec2 vTexCoord;
         void main() {
-            // Rotate the preview quad in display space. Rotating texture UVs
-            // alone leaves the camera frame's geometry/aspect orientation wrong.
-            vec2 position = aPosition.xy;
-            float angle = radians(uPreviewRotation);
-            float cs = cos(angle);
-            float sn = sin(angle);
-            position = mat2(cs, -sn, sn, cs) * position;
-            // Mirror the front camera horizontally AFTER rotation, so the
-            // selfie preview mirrors left/right in portrait display coordinates.
-            if (uMirrorPreviewX == 1) position.x = -position.x;
-            gl_Position = vec4(position, aPosition.z, aPosition.w);
+            // Keep the display quad axis-aligned. Camera orientation belongs
+            // in texture sampling, not clip-space geometry: the EGL surface is
+            // rectangular, so rotating this quad distorts its aspect ratio.
+            gl_Position = aPosition;
             vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;
         }
     """.trimIndent()
@@ -80,14 +71,13 @@ object CameraShaders {
 
         void main() {
             vec2 uv = vTexCoord;
-            // Preview orientation is applied to the quad in the vertex shader.
-
             float sourceAspect = max(uSourceAspect, 0.001);
             float targetAspect = max(uTargetAspect, 0.001);
 
             if (uIsPreviewPass == 1) {
-                // FIT the complete camera frame into the viewfinder. Do not crop
-                // or stretch it to match the phone display's unrelated aspect ratio.
+                // Fit the correctly oriented image into the portrait viewport
+                // before rotating its sample coordinates. This preserves the
+                // full frame without stretching or rotating the letterbox.
                 if (sourceAspect > targetAspect) {
                     float imageHeight = targetAspect / sourceAspect;
                     float top = (1.0 - imageHeight) * 0.5;
@@ -104,6 +94,18 @@ object CameraShaders {
                         return;
                     }
                     uv.x = (uv.x - left) / imageWidth;
+                }
+
+                // Mirror in display coordinates, then inverse-rotate the
+                // sampling coordinates so the camera image rotates in-frame.
+                if (uMirrorPreviewX == 1) uv.x = 1.0 - uv.x;
+                if (abs(uPreviewRotation) > 1.0) {
+                    float angle = radians(uPreviewRotation);
+                    float cs = cos(angle);
+                    float sn = sin(angle);
+                    vec2 p = uv - vec2(0.5);
+                    uv = vec2(cs * p.x + sn * p.y,
+                              -sn * p.x + cs * p.y) + vec2(0.5);
                 }
             } else {
                 // Keep the encoder's existing fill/crop behavior independent
