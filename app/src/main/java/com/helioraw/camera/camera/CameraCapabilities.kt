@@ -1,6 +1,7 @@
 package com.helioraw.camera.camera
 
 import android.graphics.ImageFormat
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -40,6 +41,7 @@ data class CameraCapabilities(
     val availableTonemapModes: Set<Int>,
     val maxTonemapPoints: Int,
     val videoSizes: List<Size>,
+    val previewSizes: List<Size>,
     val fpsRanges: List<Range<Int>>,
     val supportsHlg10: Boolean,
     val hasOis: Boolean,
@@ -190,6 +192,8 @@ data class CameraCapabilities(
 
             val videoSizes = map?.getOutputSizes(MediaCodec::class.java)?.toList().orEmpty()
                 .sortedByDescending { it.width.toLong() * it.height.toLong() }
+            val previewSizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
+                .sortedByDescending { it.width.toLong() * it.height.toLong() }
             val fpsRanges = (c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()).toList()
 
             val supportsHlg10 = if (Build.VERSION.SDK_INT >= 33) {
@@ -234,6 +238,7 @@ data class CameraCapabilities(
                 availableTonemapModes = tmModes,
                 maxTonemapPoints = maxTmPts,
                 videoSizes = videoSizes,
+                previewSizes = previewSizes,
                 fpsRanges = fpsRanges,
                 supportsHlg10 = supportsHlg10,
                 hasOis = hasOis,
