@@ -70,20 +70,49 @@ object CameraShaders {
 
         void main() {
             vec2 uv = vTexCoord;
+            // Rotate the sampling coordinates in the inverse direction so the
+            // displayed image follows the device's physical orientation.
             if (uIsPreviewPass == 1 && abs(uPreviewRotation) > 1.0) {
-                float angle = radians(uPreviewRotation);
+                float angle = radians(-uPreviewRotation);
                 vec2 p = uv - vec2(0.5);
                 float cs = cos(angle);
                 float sn = sin(angle);
                 uv = mat2(cs, -sn, sn, cs) * p + vec2(0.5);
             }
+
             float sourceAspect = max(uSourceAspect, 0.001);
             float targetAspect = max(uTargetAspect, 0.001);
-            if (sourceAspect > targetAspect) {
-                uv.x = (uv.x - 0.5) * (targetAspect / sourceAspect) + 0.5;
+
+            if (uIsPreviewPass == 1) {
+                // FIT the complete camera frame into the viewfinder. Do not crop
+                // or stretch it to match the phone display's unrelated aspect ratio.
+                if (sourceAspect > targetAspect) {
+                    float imageHeight = targetAspect / sourceAspect;
+                    float top = (1.0 - imageHeight) * 0.5;
+                    if (uv.y < top || uv.y > top + imageHeight) {
+                        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                        return;
+                    }
+                    uv.y = (uv.y - top) / imageHeight;
+                } else {
+                    float imageWidth = sourceAspect / targetAspect;
+                    float left = (1.0 - imageWidth) * 0.5;
+                    if (uv.x < left || uv.x > left + imageWidth) {
+                        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+                        return;
+                    }
+                    uv.x = (uv.x - left) / imageWidth;
+                }
             } else {
-                uv.y = (uv.y - 0.5) * (sourceAspect / targetAspect) + 0.5;
+                // Keep the encoder's existing fill/crop behavior independent
+                // from the display-only letterboxing.
+                if (sourceAspect > targetAspect) {
+                    uv.x = (uv.x - 0.5) * (targetAspect / sourceAspect) + 0.5;
+                } else {
+                    uv.y = (uv.y - 0.5) * (sourceAspect / targetAspect) + 0.5;
+                }
             }
+
             vec3 col = texture(uCameraTex, uv).rgb;
 
             if (uApplyLogInShader == 1) {
@@ -114,10 +143,10 @@ object CameraShaders {
             }
 
             if (uShowPeaking == 1) {
-                float cx = luma(texture(uCameraTex, vTexCoord + vec2(uTexelSize.x, 0.0)).rgb)
-                         - luma(texture(uCameraTex, vTexCoord - vec2(uTexelSize.x, 0.0)).rgb);
-                float cy = luma(texture(uCameraTex, vTexCoord + vec2(0.0, uTexelSize.y)).rgb)
-                         - luma(texture(uCameraTex, vTexCoord - vec2(0.0, uTexelSize.y)).rgb);
+                float cx = luma(texture(uCameraTex, uv + vec2(uTexelSize.x, 0.0)).rgb)
+                         - luma(texture(uCameraTex, uv - vec2(uTexelSize.x, 0.0)).rgb);
+                float cy = luma(texture(uCameraTex, uv + vec2(0.0, uTexelSize.y)).rgb)
+                         - luma(texture(uCameraTex, uv - vec2(0.0, uTexelSize.y)).rgb);
                 float edge = length(vec2(cx, cy));
                 if (edge > 0.16) {
                     disp = mix(disp, vec3(1.0, 0.82, 0.2), 0.8);
