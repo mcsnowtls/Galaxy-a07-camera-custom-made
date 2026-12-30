@@ -150,7 +150,20 @@ class GlVideoEngine(
         surfTex.getTransformMatrix(texMatrix)
         val tsNs = surfTex.timestamp
 
-        drawPass(previewW, previewH, isPreview = true, tsNs = tsNs)
+        // Query the actual SurfaceView buffer dimensions instead of relying on
+        // guessed dp/pixel values from Activity startup. The viewport and shader
+        // aspect calculation must use the exact EGL surface resolution or the
+        // preview can be stretched, especially on tall/high-density displays.
+        val surfaceWidth = IntArray(1)
+        val surfaceHeight = IntArray(1)
+        val hasSurfaceSize =
+            EGL14.eglQuerySurface(eglDisplay, previewEglSurface, EGL14.EGL_WIDTH, surfaceWidth, 0) &&
+            EGL14.eglQuerySurface(eglDisplay, previewEglSurface, EGL14.EGL_HEIGHT, surfaceHeight, 0)
+        val actualPreviewW = if (hasSurfaceSize) surfaceWidth[0].coerceAtLeast(1) else previewW.coerceAtLeast(1)
+        val actualPreviewH = if (hasSurfaceSize) surfaceHeight[0].coerceAtLeast(1) else previewH.coerceAtLeast(1)
+        previewW = actualPreviewW
+        previewH = actualPreviewH
+        drawPass(actualPreviewW, actualPreviewH, isPreview = true, tsNs = tsNs)
         EGL14.eglSwapBuffers(eglDisplay, previewEglSurface)
 
         if (encoderEglSurface != EGL14.EGL_NO_SURFACE) {
