@@ -90,6 +90,16 @@ class CameraController(
     private val camHandler = Handler(camThread.looper)
     private val sessionExecutor = Executors.newSingleThreadExecutor()
 
+    // Rotation applied by the preview renderer, reversed from the sensor-to-display angle.
+    private val previewRotationDegrees: Int = run {
+        val sensorToDisplay = if (caps.isFrontCamera) {
+            (caps.sensorOrientation + displayRotationDegrees) % 360
+        } else {
+            (caps.sensorOrientation - displayRotationDegrees + 360) % 360
+        }
+        (360 - sensorToDisplay) % 360
+    }
+
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var rawReader: ImageReader? = null
@@ -101,6 +111,7 @@ class CameraController(
     private var lastCaptureResult: TotalCaptureResult? = null
     @Volatile private var lastFaceMeteringRect: android.graphics.Rect? = null
     @Volatile private var lastFaceMeteringUpdateMs: Long = 0L
+    @Volatile private var tapFocusUntilMs: Long = 0L
     private var videoUri: Uri? = null
 
     @Volatile var manual = initialManual
