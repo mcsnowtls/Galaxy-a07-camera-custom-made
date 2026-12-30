@@ -210,7 +210,10 @@ class MainActivity : Activity(), CameraEvents {
         refreshCameraUiLabels()
         updatePhotoControls()
         syncPipelineFlags()
-        c.open(holder.surface, viewfinder.width.coerceAtLeast(1080), viewfinder.height.coerceAtLeast(1920))
+        val surfaceFrame = holder.surfaceFrame
+        val previewWidth = viewfinder.width.takeIf { it > 0 } ?: surfaceFrame.width().coerceAtLeast(1)
+        val previewHeight = viewfinder.height.takeIf { it > 0 } ?: surfaceFrame.height().coerceAtLeast(1)
+        c.open(holder.surface, previewWidth, previewHeight)
     }
 
     private fun switchCamera() {
