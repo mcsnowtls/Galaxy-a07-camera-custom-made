@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -173,6 +174,14 @@ class MainActivity : Activity(), CameraEvents {
     }
 
     private fun attachSurfaceCallback() {
+        viewfinder.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                val w = viewfinder.width.toFloat().coerceAtLeast(1f)
+                val h = viewfinder.height.toFloat().coerceAtLeast(1f)
+                controller?.focusAt(event.x / w, event.y / h)
+                true
+            } else true
+        }
         viewfinder.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 surfaceReady = true
