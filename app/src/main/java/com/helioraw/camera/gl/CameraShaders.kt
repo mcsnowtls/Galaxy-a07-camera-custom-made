@@ -41,6 +41,7 @@ object CameraShaders {
         uniform int uApplyDither;        // 1 = +/- 0.5 LSB TPDF dither before encode
         uniform float uTimeSeed;
         uniform float uPreviewRotation;
+        uniform int uMirrorPreviewX;
         uniform float uSourceAspect;
         uniform float uTargetAspect;
         uniform vec2 uViewportSize;
